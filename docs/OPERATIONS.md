@@ -139,7 +139,7 @@ fuser -k 3001/tcp
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
 - Тесты: по умолчанию SQLite (**152 passed**, 11 PG skipped); browser e2e
-  `npx playwright test` (**3 passed**); Postgres отдельно:
+  `npx playwright test` (**4 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
   (11 passed).
 - Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
@@ -218,6 +218,21 @@ fuser -k 3001/tcp
   только после расширения модели.
 - Live-платежи в тестах не используются; реальный smoke требует явного
   разрешения оператора.
+- Live Stars smoke (1 Star):
+  1. Открой Mini App под реальным администратором доски и включи чекбокс admin.
+  2. В панели «Оплата доски» проверь `1 XTR / 30 дней`, нажми «Получить счёт».
+  3. В native invoice проверь сумму 1 Star и оплати; не платить, если сумма/описание неверные.
+  4. После `invoiceClosed=paid` нажми «Обновить»; статус должен стать `active`.
+  5. Проверь запись платежа и срок:
+     ```sh
+     ./scripts/set-prod-billing.sh show
+     ssh -i ~/.ssh/chatlens_deploy_ed25519 root@46.229.214.241 \
+       "cd /opt/chatlens && docker compose -p chatlens-prod -f docker-compose.prod.yml \
+       exec -T db psql -U chatlens -d chatlens -Atc \
+       \"select count(*), coalesce(sum(amount),0), max(expires_at) from payments;\""
+     ```
+  6. В логах не должно быть `billing payment rejected`; запись Payment должна
+     появиться ровно один раз.
 
 ## 11. Production deployment (Timeweb VPS, Russia)
 

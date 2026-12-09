@@ -19,7 +19,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | billing UI | admin-only status/invoice panel in the Mini App; `BILLING_ENFORCE=0` keeps access open for staged testing, `1` enables read-only/closed; screenshots checked at 234/312/375/768 |
 | billing layout screenshots | `/tmp/chatlens-shots-billing3` at 234/312/375/768; panel, buttons and select controls fit, select text no longer clipped |
 | quota eviction screenshots | `/tmp/chatlens-shots-quota` at 234/312/375/768; «Мои» shows 5 active cards plus an `evicted` badge for the oldest item, no horizontal overflow or clipped controls |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **3 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, admin billing panel, no overflow at 234/312/375/768 |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **4 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, admin billing panel, fake `openInvoice` invoice launch, no overflow at 234/312/375/768 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **152 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -43,7 +43,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: 152 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 3 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 4 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -189,6 +189,9 @@ Current operational nuances: `docs/OPERATIONS.md`.
   skips over-quota records instead of evicting live data.
 - Webhook mode has unit coverage but no production `setWebhook` smoke yet.
 - Billing UI is admin-only; there is no member-facing payment prompt.
+- The Mini App calls `Telegram.WebApp.openInvoice` for Stars invoices; the
+  `invoiceClosed` callback refreshes entitlement after `paid` and shows
+  cancelled/failed/pending states.
 - Production billing is enabled with `BILLING_ENFORCE=0`; enable enforcement only after live payment testing.
 - Recurring Stars subscriptions/cancellation and live payment smoke are pending.
 - Rate limiting and CSRF protection are pending.

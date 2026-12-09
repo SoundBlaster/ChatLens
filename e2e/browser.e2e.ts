@@ -172,6 +172,53 @@ test("shows the billing panel to the administrator without blocking access", asy
   await expectNoOverflow(page);
 });
 
+test("opens Stars invoices with Telegram openInvoice", async ({ page, request }) => {
+  const board = await createBoard(request, "Billing Invoice E2E", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Invoice role", company: "Acme" },
+    "invoice",
+  );
+  await page.route("**/v1/boards/*/billing/invoice", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        invoice_link: "https://t.me/invoice/e2e",
+        amount: 1,
+        currency: "XTR",
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    });
+  });
+  await openBoard(page, board.boardId, undefined, true);
+  await expect(page.getByRole("heading", { name: "Оплата доски" })).toBeVisible();
+  await page.evaluate(() => {
+    const scope = globalThis as unknown as {
+      Telegram: {
+        WebApp: {
+          openInvoice: (url: string, callback?: (status: string) => void) => void;
+        };
+      };
+      __openedInvoice?: string;
+    };
+    scope.Telegram.WebApp.openInvoice = (url, callback) => {
+      scope.__openedInvoice = url;
+      callback?.("paid");
+    };
+  });
+  await page.getByRole("button", { name: "Получить счёт" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (globalThis as unknown as { __openedInvoice?: string }).__openedInvoice,
+      ),
+    )
+    .toBe("https://t.me/invoice/e2e");
+  await expectNoOverflow(page);
+});
+
 test("persists and deletes an opt-in typed subscription", async ({ page, request }) => {
   const board = await createBoard(request, "Subscriptions E2E", "vacancy_v1");
   await importListing(

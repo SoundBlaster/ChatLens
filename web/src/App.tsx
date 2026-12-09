@@ -19,6 +19,7 @@ declare global {
         ready?: () => void;
         expand?: () => void;
         openLink?: (url: string) => void;
+        openInvoice?: (url: string, callback?: (status: string) => void) => void;
       };
     };
   }
@@ -312,10 +313,28 @@ export default function App(): JSX.Element {
         method: "POST",
         headers: authHeaders(userId, true, token),
       });
-      const openLink = window.Telegram?.WebApp?.openLink;
-      if (openLink) openLink(invoice.invoice_link);
-      else window.open(invoice.invoice_link, "_blank", "noopener,noreferrer");
-      setBillingNotice("Счёт открыт. После оплаты нажми «Обновить».");
+      const webApp = window.Telegram?.WebApp;
+      if (webApp?.openInvoice) {
+        setBillingNotice("Открываю счёт Telegram…");
+        webApp.openInvoice(invoice.invoice_link, (status) => {
+          if (status === "paid") {
+            setBillingNotice("Оплата получена. Обновляю статус…");
+            setTimeout(() => void refreshBilling(), 1500);
+          } else if (status === "pending") {
+            setBillingNotice("Платёж обрабатывается. Нажми «Обновить» через несколько секунд.");
+          } else if (status === "failed") {
+            setBillingNotice("Платёж не прошёл. Попробуй ещё раз.");
+          } else {
+            setBillingNotice("Счёт закрыт без оплаты.");
+          }
+        });
+      } else if (webApp?.openLink) {
+        webApp.openLink(invoice.invoice_link);
+        setBillingNotice("Счёт открыт. После оплаты нажми «Обновить».");
+      } else {
+        window.open(invoice.invoice_link, "_blank", "noopener,noreferrer");
+        setBillingNotice("Счёт открыт. После оплаты нажми «Обновить».");
+      }
     } catch (cause) {
       setBillingNotice(cause instanceof Error ? cause.message : "Не удалось создать счёт");
     } finally {
