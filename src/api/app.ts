@@ -8,6 +8,7 @@ import { FilterError, parseCatalogFilters } from "../domain/filters.js";
 import { normalizeEntity } from "../domain/templates.js";
 import type {
   Board,
+  CatalogFilters,
   ImportRecord,
   SourceStatus,
   TelegramUpdate,
@@ -15,6 +16,7 @@ import type {
 } from "../domain/types.js";
 import { handleWebhook } from "../ingestion/webhook.js";
 import { importRecords } from "../services/import.js";
+import { enqueueNotificationsForPublication } from "../services/notify.js";
 import type {
   CatalogCursor,
   ImportedPublication,
@@ -124,6 +126,24 @@ function parseBundlePublications(
     });
   }
   return { records, skipped };
+}
+
+function parseSubscriptionFilter(board: Board, raw: unknown): CatalogFilters {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new FilterError("filter must be an object");
+  }
+  const query: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key === "limit" || key === "cursor") {
+      throw new FilterError(`unknown filter: ${key}`);
+    }
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+      throw new FilterError(`invalid filter: ${key}`);
+    }
+    query[key] = String(value);
+  }
+  return parseCatalogFilters(board.config.entity_schema, query);
 }
 
 export function buildApp(options: AppOptions): FastifyInstance {
@@ -389,6 +409,64 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return { items: items.map(publicListing) };
   });
 
+  app.get("/v1/boards/:id/subscriptions", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = await ensureMember(request, board);
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const items = await options.repo.listSubscriptions(board.id, userId);
+    return {
+      items: items.map((subscription) => ({
+        id: subscription.id,
+        filter: subscription.filter,
+        enabled: subscription.enabled,
+      })),
+    };
+  });
+
+  app.post("/v1/boards/:id/subscriptions", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = await ensureMember(request, board);
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const body = request.body as { filter?: unknown; enabled?: unknown } | undefined;
+    if (body?.enabled !== undefined && typeof body.enabled !== "boolean") {
+      return fail(reply, 422, "invalid_input", "enabled must be a boolean");
+    }
+    let filter;
+    try {
+      filter = parseSubscriptionFilter(board, body?.filter);
+    } catch (error) {
+      if (error instanceof FilterError) {
+        return fail(reply, 422, "invalid_filter", error.message);
+      }
+      throw error;
+    }
+    const subscription = await options.repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: userId,
+      filter,
+      enabled: body?.enabled === true,
+      now: now(),
+    });
+    return reply.code(200).send({
+      id: subscription.id,
+      filter: subscription.filter,
+      enabled: subscription.enabled,
+    });
+  });
+
+  app.delete("/v1/boards/:id/subscriptions/:subscriptionId", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = await ensureMember(request, board);
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const { subscriptionId } = request.params as { subscriptionId: string };
+    const deleted = await options.repo.deleteSubscription(board.id, userId, subscriptionId);
+    if (!deleted) return fail(reply, 404, "not_found", "Subscription not found");
+    return reply.code(204).send();
+  });
+
   app.get("/v1/boards/:id/favorites", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
@@ -442,7 +520,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { listingId } = request.params as { listingId: string };
     const publication = await options.repo.getPublication(board.id, listingId);
     if (!publication) return fail(reply, 404, "not_found", "Listing not found");
+    const firstActivation = publication.visibility === "pending";
     await options.repo.setVisibility(board.id, listingId, "active");
+    if (firstActivation) {
+      await enqueueNotificationsForPublication(options.repo, board.id, listingId, now());
+    }
     return { id: listingId, visibility: "active" };
   });
 

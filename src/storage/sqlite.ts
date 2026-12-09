@@ -6,14 +6,18 @@ import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../do
 import type {
   CatalogCursor,
   CreateBoardInput,
+  CreateSubscriptionInput,
   EnqueueEnrichmentInput,
+  EnqueueNotificationInput,
   EnrichmentJob,
   ImportedPublication,
   ListCatalogInput,
   ListCatalogResult,
   Listing,
+  NotificationJob,
   OccurrenceInput,
   Repository,
+  Subscription,
   UpsertOutcome,
 } from "./repository.js";
 import { BoardExistsError } from "./repository.js";
@@ -44,6 +48,17 @@ function toListing(row: Row): Listing {
     visibility: str(row["visibility"]) as Visibility,
     sourceStatus: str(row["source_status"]) as SourceStatus,
     entity: JSON.parse(str(row["entity"])) as Entity,
+  };
+}
+
+function toSubscription(row: Row): Subscription {
+  return {
+    id: str(row["id"]),
+    boardId: str(row["board_id"]),
+    telegramUserId: str(row["telegram_user_id"]),
+    filter: JSON.parse(str(row["filter"])) as Subscription["filter"],
+    enabled: Number(row["enabled"]) === 1,
+    createdAt: str(row["created_at"]),
   };
 }
 
@@ -126,6 +141,20 @@ CREATE TABLE IF NOT EXISTS board_blocks (
   author_key TEXT NOT NULL,
   UNIQUE (board_id, author_key)
 );
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id),
+  telegram_user_id TEXT NOT NULL,
+  filter TEXT NOT NULL,
+  enabled INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (board_id, telegram_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS subscriptions_board_enabled
+  ON subscriptions (board_id, enabled);
 
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
@@ -567,6 +596,146 @@ export class SqliteRepository implements Repository {
     this.db
       .prepare("UPDATE jobs SET state = 'failed', lease_until = NULL, updated_at = ? WHERE id = ?")
       .run(now.toISOString(), id);
+  }
+
+  async skipJob(id: string, now: Date): Promise<void> {
+    this.db
+      .prepare("UPDATE jobs SET state = 'skipped', lease_until = NULL, updated_at = ? WHERE id = ?")
+      .run(now.toISOString(), id);
+  }
+
+  async upsertSubscription(input: CreateSubscriptionInput): Promise<Subscription> {
+    return this.transaction(() => {
+      const nowIso = input.now.toISOString();
+      const existing = this.db
+        .prepare("SELECT * FROM subscriptions WHERE board_id = ? AND telegram_user_id = ?")
+        .get(input.boardId, input.telegramUserId) as Row | undefined;
+      if (existing) {
+        const id = str(existing["id"]);
+        this.db
+          .prepare("UPDATE subscriptions SET filter = ?, enabled = ?, updated_at = ? WHERE id = ?")
+          .run(JSON.stringify(input.filter), input.enabled ? 1 : 0, nowIso, id);
+        return {
+          id,
+          boardId: input.boardId,
+          telegramUserId: input.telegramUserId,
+          filter: input.filter,
+          enabled: input.enabled,
+          createdAt: str(existing["created_at"]),
+        };
+      }
+      const id = randomUUID();
+      this.db
+        .prepare(
+          "INSERT INTO subscriptions (id, board_id, telegram_user_id, filter, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          id,
+          input.boardId,
+          input.telegramUserId,
+          JSON.stringify(input.filter),
+          input.enabled ? 1 : 0,
+          nowIso,
+          nowIso,
+        );
+      return {
+        id,
+        boardId: input.boardId,
+        telegramUserId: input.telegramUserId,
+        filter: input.filter,
+        enabled: input.enabled,
+        createdAt: nowIso,
+      };
+    });
+  }
+
+  async listSubscriptions(boardId: string, telegramUserId: string): Promise<Subscription[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM subscriptions WHERE board_id = ? AND telegram_user_id = ? ORDER BY created_at",
+      )
+      .all(boardId, telegramUserId) as Row[];
+    return rows.map(toSubscription);
+  }
+
+  async listEnabledSubscriptions(boardId: string): Promise<Subscription[]> {
+    const rows = this.db
+      .prepare("SELECT * FROM subscriptions WHERE board_id = ? AND enabled = 1 ORDER BY created_at")
+      .all(boardId) as Row[];
+    return rows.map(toSubscription);
+  }
+
+  async getSubscription(boardId: string, id: string): Promise<Subscription | null> {
+    const row = this.db
+      .prepare("SELECT * FROM subscriptions WHERE board_id = ? AND id = ?")
+      .get(boardId, id) as Row | undefined;
+    return row ? toSubscription(row) : null;
+  }
+
+  async deleteSubscription(
+    boardId: string,
+    telegramUserId: string,
+    id: string,
+  ): Promise<boolean> {
+    const result = this.db
+      .prepare("DELETE FROM subscriptions WHERE board_id = ? AND telegram_user_id = ? AND id = ?")
+      .run(boardId, telegramUserId, id);
+    return Number(result.changes) > 0;
+  }
+
+  async enqueueNotification(input: EnqueueNotificationInput): Promise<void> {
+    const nowIso = input.now.toISOString();
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO jobs (id, kind, dedupe_key, payload, attempts, run_at, lease_until, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        randomUUID(),
+        "notification",
+        `notify:${input.subscriptionId}:${input.publicationId}`,
+        JSON.stringify({
+          boardId: input.boardId,
+          subscriptionId: input.subscriptionId,
+          publicationId: input.publicationId,
+          telegramUserId: input.telegramUserId,
+        }),
+        0,
+        nowIso,
+        null,
+        "pending",
+        nowIso,
+        nowIso,
+      );
+  }
+
+  async leaseNotification(now: Date, leaseMs: number): Promise<NotificationJob | null> {
+    return this.transaction(() => {
+      const nowIso = now.toISOString();
+      const row = this.db
+        .prepare(
+          "SELECT * FROM jobs WHERE kind = 'notification' AND run_at <= ? AND (state IN ('pending','retry') OR (state = 'running' AND (lease_until IS NULL OR lease_until < ?))) ORDER BY run_at LIMIT 1",
+        )
+        .get(nowIso, nowIso) as Row | undefined;
+      if (!row) return null;
+      const id = str(row["id"]);
+      this.db
+        .prepare("UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, updated_at = ? WHERE id = ?")
+        .run(new Date(now.getTime() + leaseMs).toISOString(), nowIso, id);
+      const payload = JSON.parse(str(row["payload"])) as {
+        boardId: string;
+        subscriptionId: string;
+        publicationId: string;
+        telegramUserId: string;
+      };
+      return {
+        id,
+        boardId: payload.boardId,
+        subscriptionId: payload.subscriptionId,
+        publicationId: payload.publicationId,
+        telegramUserId: payload.telegramUserId,
+        attempts: Number(row["attempts"]) + 1,
+      };
+    });
   }
 
   async updatePublicationSource(

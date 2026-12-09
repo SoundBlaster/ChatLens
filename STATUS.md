@@ -1,7 +1,7 @@
 # STATUS
 
 Date: 2026-12-09
-Mode: local service, no real Telegram (fake webhook + fake membership headers)
+Mode: local default fake webhook + fake membership headers; production real Telegram (polling + `getChatMember`)
 Runtime: Node 22.23.5, strict TypeScript, Fastify 5.6.2
 Storage: PostgreSQL (`pg`) when `DATABASE_URL` is set; SQLite (`node:sqlite`) fallback for zero-dependency local runs and tests
 Dependencies pinned with `--save-exact`; `package-lock.json` present.
@@ -12,7 +12,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `npm test` (`vitest run`) | 18 files, **97 passed**, 9 PG skipped |
+| `npm test` (`vitest run`) | 20 files, **111 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -22,16 +22,17 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
-| `TEST_DATABASE_URL=... npm run test:pg` | 8 tests passed against a real `postgres:16-alpine` container |
+| `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: domain 24, ingestion 9, storage (SQLite) 11, api 18,
-telegram 9, auth.session 4, api.session 5, sources 14, worker 3 = 97 default;
-plus `storage.pg` 9 gated by `TEST_DATABASE_URL` (skipped by default).
+Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
+(SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 14,
+workers 10 (enrichment 3 + notifications 7) = 111 default; plus `storage.pg` 10
+gated by `TEST_DATABASE_URL` (skipped by default).
 
-No linter is configured yet; `tsc --noEmit` is the static gate. No commits were
-made (commit requires explicit authorization).
+No linter is configured yet; `tsc --noEmit` is the static gate. Commit `777eeda`
+contains the auth/enrichment/Mini App slice; subscription changes are uncommitted.
 
 ## Implemented (maps to specs)
 
@@ -78,8 +79,17 @@ made (commit requires explicit authorization).
   transaction lease in SQLite), worker loop, enqueue on live ingest and import.
   Enabled on the server (`ENRICHMENT_WORKER=1`). Real `hh.ru` enrichment returns
   `unknown` (anti-bot/403) — expected, no bypass; catalog still shows `unknown`.
+- `CL-SPEC-0007 Subscriptions/notifications`: saved typed filter per
+  Member+Board, explicit `enabled` opt-in (`GET/POST/DELETE
+  /v1/boards/:id/subscriptions`), outbox in `jobs` with dedupe
+  `notify:<subscription>:<publication>`, notification worker rechecks the
+  subscription, visibility/expiry/source status and uncached `getChatMember`
+  before `sendMessage`, with retry/backoff and `skipped` state. Live ingestion
+  notifies only on first active visibility; history import/backfill produces no
+  notification. Tests: `tests/domain.subscriptions.test.ts`,
+  `tests/worker.notifications.test.ts`, storage/API additions.
 - Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
-  `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
+  `sendMessage`, `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
   `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);
   `TELEGRAM_FAKE_AUTH=1`) or real mode with bearer session + `getChatMember`
   (`TELEGRAM_FAKE_AUTH=0`); `channel_post`/`edited_channel_post` are accepted by
@@ -101,17 +111,19 @@ made (commit requires explicit authorization).
 `GET /v1/boards/:id/listings`,
 `GET /v1/boards/:id/mine`,
 `GET/PUT/DELETE /v1/boards/:id/favorites[/:listingId]`,
+`GET/POST/DELETE /v1/boards/:id/subscriptions[/:subscriptionId]`,
 `POST /v1/boards/:id/blocks`,
 `POST /v1/boards/:id/listings/:listingId/hide|approve`.
 
 ## Priority
 
 Done: real Telegram access (session + `getChatMember`), permanent HTTPS
-`https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync.
+`https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync,
+subscriptions/outbox/bot delivery backend.
 
 Next:
-1. Subscriptions / outbox.
-2. Webhook (optional; polling works) and browser e2e (Playwright).
+1. Mini App subscription controls + browser e2e (Playwright).
+2. Webhook (optional; polling works).
 3. **Billing / entitlement — last (explicit decision).**
 
 Current operational nuances: `docs/OPERATIONS.md`.
@@ -120,9 +132,9 @@ Current operational nuances: `docs/OPERATIONS.md`.
 
 - Automated browser e2e for both templates (Playwright browsers not installed);
   the Mini App builds and was smoke-checked against a live demo board.
-- Real Telegram webhook (polling is used instead) and browser e2e.
-- Subscriptions/outbox/bot delivery, Stars billing/entitlement, rate limiting,
-  CSRF.
+- Mini App subscription controls (API/worker exist; UI tab/controls pending).
+- Real Telegram webhook (polling is used instead).
+- Stars billing/entitlement, rate limiting, CSRF.
 - Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` currently
   returns `unknown` (anti-bot), so cards keep the message title.
 - A true concurrent multi-process quota race test is not run; Postgres uses a
@@ -130,6 +142,6 @@ Current operational nuances: `docs/OPERATIONS.md`.
 
 ## Known limitations (carried from specs)
 
-Bot API history/deletion limits, sendMessage exactly-once ambiguity, external
-site availability, and payment reconciliation remain as documented in
-`CL-SPEC-0001`.
+Bot API history/deletion limits, sendMessage exactly-once ambiguity, the need for
+the Member to have started the bot before delivery, external site availability,
+and payment reconciliation remain as documented in `CL-SPEC-0001`.

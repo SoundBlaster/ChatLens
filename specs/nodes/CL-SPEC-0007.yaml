@@ -2,9 +2,9 @@ id: CL-SPEC-0007
 title: 'ChatLens — Subscriptions and Notifications'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
-status: outlined
-maturity: 0.4
+updated_at: '2026-12-09T17:05:00Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -25,6 +25,44 @@ acceptance:
 - History import produces no Notification.
 - Notifications occur only for the first active visibility of a live Listing.
 - Delivery retry ambiguity is documented and observable.
+- A saved filter does not deliver until the Member explicitly opts in.
+- New active Listings are delivered only when they match the saved typed filter.
+acceptance_evidence:
+- criterion: 'A revoked member stops receiving Notifications.'
+  evidence: >-
+    tests/worker.notifications.test.ts `skips delivery when membership was
+    revoked` rechecks getChatMember immediately before delivery and records a
+    skipped job.
+- criterion: 'A repeated event does not produce a duplicate Notification.'
+  evidence: >-
+    tests/worker.notifications.test.ts `deduplicates a repeated event by
+    subscription and listing`; tests/storage.test.ts and tests/storage.pg.test.ts
+    enqueue the same notification twice and lease it once.
+- criterion: 'History import produces no Notification.'
+  evidence: >-
+    tests/worker.notifications.test.ts `does not notify for history import`
+    imports through importRecords and leaves the notification queue idle.
+- criterion: 'Notifications occur only for the first active visibility of a live Listing.'
+  evidence: >-
+    tests/worker.notifications.test.ts `sends live ingestions only after explicit
+    opt-in` and `waits for the first active visibility under manual moderation`;
+    notification dedupe is keyed by subscription and listing.
+- criterion: 'Delivery retry ambiguity is documented and observable.'
+  evidence: >-
+    tests/worker.notifications.test.ts `retries delivery and exposes attempts
+    until success`; jobs retain attempts/state, and docs/OPERATIONS.md documents
+    that a crash between sendMessage and the state write may duplicate a message.
+- criterion: 'A saved filter does not deliver until the Member explicitly opts in.'
+  evidence: >-
+    tests/worker.notifications.test.ts `sends live ingestions only after explicit
+    opt-in`; tests/api.test.ts `manages subscriptions with explicit opt-in` stores
+    enabled=false first and only delivers after enabled=true.
+- criterion: 'New active Listings are delivered only when they match the saved typed filter.'
+  evidence: >-
+    tests/domain.subscriptions.test.ts covers product/vacancy, range, boolean and
+    q matching; tests/worker.notifications.test.ts `matches saved typed filters`
+    enqueues nothing for a non-matching company; tests/api.test.ts rejects
+    invalid subscription filters with 422.
 specification:
   objective: >-
     Let a Member save a typed filter and, after explicit opt-in, receive bot

@@ -221,4 +221,55 @@ describe("SqliteRepository", () => {
     });
     expect(result.items.map((item) => item.canonicalUrl)).toEqual(["https://example.com/b"]);
   });
+
+  it("upserts one subscription per member and board", async () => {
+    const { repo, board } = await setup();
+    const saved = await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { company: "Acme" },
+      enabled: false,
+      now: NOW,
+    });
+    const optedIn = await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { company: "Acme" },
+      enabled: true,
+      now: NOW,
+    });
+    expect(optedIn.id).toBe(saved.id);
+    const listed = await repo.listSubscriptions(board.id, "42");
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.enabled).toBe(true);
+    expect(await repo.listEnabledSubscriptions(board.id)).toHaveLength(1);
+    expect(await repo.deleteSubscription(board.id, "42", saved.id)).toBe(true);
+    expect(await repo.listSubscriptions(board.id, "42")).toHaveLength(0);
+  });
+
+  it("deduplicates notification jobs and leases them once", async () => {
+    const { repo, board } = await setup();
+    const subscription = await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: {},
+      enabled: true,
+      now: NOW,
+    });
+    const outcome = await repo.upsertOccurrence(occurrence(board));
+    const input = {
+      boardId: board.id,
+      subscriptionId: subscription.id,
+      publicationId: outcome.id!,
+      telegramUserId: "42",
+      now: NOW,
+    };
+    await repo.enqueueNotification(input);
+    await repo.enqueueNotification(input);
+    const job = await repo.leaseNotification(NOW, 60_000);
+    expect(job?.attempts).toBe(1);
+    expect(await repo.leaseNotification(NOW, 60_000)).toBeNull();
+    await repo.skipJob(job!.id, NOW);
+    expect(await repo.leaseNotification(NOW, 60_000)).toBeNull();
+  });
 });

@@ -251,4 +251,39 @@ describePg("PgRepository", () => {
     expect(after?.sourceStatus).toBe("available");
     expect(after?.entity).toMatchObject({ company: "Acme" });
   });
+
+  it("upserts subscriptions and leases deduplicated notifications", async () => {
+    const board = await boardWith();
+    const saved = await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { company: "Acme" },
+      enabled: false,
+      now: NOW,
+    });
+    const optedIn = await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { company: "Acme" },
+      enabled: true,
+      now: NOW,
+    });
+    expect(optedIn.id).toBe(saved.id);
+    expect(await repo.listEnabledSubscriptions(board.id)).toHaveLength(1);
+
+    const publication = await repo.upsertOccurrence(occurrence(board));
+    const input = {
+      boardId: board.id,
+      subscriptionId: saved.id,
+      publicationId: publication.id!,
+      telegramUserId: "42",
+      now: NOW,
+    };
+    await repo.enqueueNotification(input);
+    await repo.enqueueNotification(input);
+    const job = await repo.leaseNotification(NOW, 60_000);
+    expect(job?.attempts).toBe(1);
+    expect(await repo.leaseNotification(NOW, 60_000)).toBeNull();
+    await repo.skipJob(job!.id, NOW);
+  });
 });

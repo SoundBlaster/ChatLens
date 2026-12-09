@@ -89,6 +89,10 @@ export class TelegramApi {
     return this.call<ChatMember>("getChatMember", { chat_id: chatId, user_id: userId });
   }
 
+  sendMessage(chatId: string | number, text: string): Promise<{ message_id: number }> {
+    return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text });
+  }
+
   setWebhook(url: string, secretToken: string): Promise<boolean> {
     return this.call<boolean>("setWebhook", {
       url,

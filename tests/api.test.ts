@@ -431,4 +431,51 @@ describe("HTTP API", () => {
     });
     expect(listings.json().items).toHaveLength(0);
   });
+
+  it("manages subscriptions with explicit opt-in", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+    const url = `/v1/boards/${boardId}/subscriptions`;
+    const headers = { "x-telegram-user-id": "42" };
+
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(401);
+
+    const saved = await app.inject({
+      method: "POST",
+      url,
+      headers,
+      payload: { filter: { company: "Acme" }, enabled: false },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ enabled: false, filter: { company: "Acme" } });
+    const subscriptionId = saved.json().id as string;
+
+    const listed = await app.inject({ method: "GET", url, headers });
+    expect(listed.json().items).toHaveLength(1);
+    expect(listed.json().items[0].enabled).toBe(false);
+
+    const optedIn = await app.inject({
+      method: "POST",
+      url,
+      headers,
+      payload: { filter: { company: "Acme" }, enabled: true },
+    });
+    expect(optedIn.json()).toMatchObject({ id: subscriptionId, enabled: true });
+
+    const invalid = await app.inject({
+      method: "POST",
+      url,
+      headers,
+      payload: { filter: { unknown: "x" } },
+    });
+    expect(invalid.statusCode).toBe(422);
+
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `${url}/${subscriptionId}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(204);
+    expect((await app.inject({ method: "GET", url, headers })).json().items).toHaveLength(0);
+  });
 });

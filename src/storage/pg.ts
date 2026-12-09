@@ -6,14 +6,18 @@ import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../do
 import type {
   CatalogCursor,
   CreateBoardInput,
+  CreateSubscriptionInput,
   EnqueueEnrichmentInput,
+  EnqueueNotificationInput,
   EnrichmentJob,
   ImportedPublication,
   ListCatalogInput,
   ListCatalogResult,
   Listing,
+  NotificationJob,
   OccurrenceInput,
   Repository,
+  Subscription,
   UpsertOutcome,
 } from "./repository.js";
 import { BoardExistsError } from "./repository.js";
@@ -86,6 +90,20 @@ CREATE TABLE IF NOT EXISTS board_blocks (
   UNIQUE (board_id, author_key)
 );
 
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id uuid PRIMARY KEY,
+  board_id uuid NOT NULL REFERENCES boards(id),
+  telegram_user_id text NOT NULL,
+  filter jsonb NOT NULL,
+  enabled boolean NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  UNIQUE (board_id, telegram_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS subscriptions_board_enabled
+  ON subscriptions (board_id, enabled);
+
 CREATE TABLE IF NOT EXISTS jobs (
   id uuid PRIMARY KEY,
   kind text NOT NULL,
@@ -142,6 +160,17 @@ function boardFromRow(row: QueryResultRow): Board {
     config: row["config"] as BoardConfig,
     secret: String(row["secret"]),
     billingState: String(row["billing_state"]),
+    createdAt: iso(row["created_at"]),
+  };
+}
+
+function toSubscription(row: QueryResultRow): Subscription {
+  return {
+    id: String(row["id"]),
+    boardId: String(row["board_id"]),
+    telegramUserId: String(row["telegram_user_id"]),
+    filter: row["filter"] as Subscription["filter"],
+    enabled: row["enabled"] === true,
     createdAt: iso(row["created_at"]),
   };
 }
@@ -570,6 +599,128 @@ export class PgRepository implements Repository {
       "UPDATE jobs SET state = 'failed', lease_until = NULL, updated_at = $1 WHERE id = $2",
       [now.toISOString(), id],
     );
+  }
+
+  async skipJob(id: string, now: Date): Promise<void> {
+    await this.pool.query(
+      "UPDATE jobs SET state = 'skipped', lease_until = NULL, updated_at = $1 WHERE id = $2",
+      [now.toISOString(), id],
+    );
+  }
+
+  async upsertSubscription(input: CreateSubscriptionInput): Promise<Subscription> {
+    const nowIso = input.now.toISOString();
+    const result = await this.pool.query(
+      `INSERT INTO subscriptions (id, board_id, telegram_user_id, filter, enabled, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (board_id, telegram_user_id)
+       DO UPDATE SET filter = EXCLUDED.filter, enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [
+        randomUUID(),
+        input.boardId,
+        input.telegramUserId,
+        JSON.stringify(input.filter),
+        input.enabled,
+        nowIso,
+        nowIso,
+      ],
+    );
+    return toSubscription(result.rows[0]!);
+  }
+
+  async listSubscriptions(boardId: string, telegramUserId: string): Promise<Subscription[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM subscriptions WHERE board_id = $1 AND telegram_user_id = $2 ORDER BY created_at",
+      [boardId, telegramUserId],
+    );
+    return result.rows.map(toSubscription);
+  }
+
+  async listEnabledSubscriptions(boardId: string): Promise<Subscription[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM subscriptions WHERE board_id = $1 AND enabled = true ORDER BY created_at",
+      [boardId],
+    );
+    return result.rows.map(toSubscription);
+  }
+
+  async getSubscription(boardId: string, id: string): Promise<Subscription | null> {
+    const result = await this.pool.query(
+      "SELECT * FROM subscriptions WHERE board_id = $1 AND id = $2",
+      [boardId, id],
+    );
+    return result.rowCount ? toSubscription(result.rows[0]!) : null;
+  }
+
+  async deleteSubscription(
+    boardId: string,
+    telegramUserId: string,
+    id: string,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM subscriptions WHERE board_id = $1 AND telegram_user_id = $2 AND id = $3",
+      [boardId, telegramUserId, id],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async enqueueNotification(input: EnqueueNotificationInput): Promise<void> {
+    const nowIso = input.now.toISOString();
+    await this.pool.query(
+      "INSERT INTO jobs (id, kind, dedupe_key, payload, attempts, run_at, lease_until, state, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (dedupe_key) DO NOTHING",
+      [
+        randomUUID(),
+        "notification",
+        `notify:${input.subscriptionId}:${input.publicationId}`,
+        JSON.stringify({
+          boardId: input.boardId,
+          subscriptionId: input.subscriptionId,
+          publicationId: input.publicationId,
+          telegramUserId: input.telegramUserId,
+        }),
+        0,
+        nowIso,
+        null,
+        "pending",
+        nowIso,
+        nowIso,
+      ],
+    );
+  }
+
+  async leaseNotification(now: Date, leaseMs: number): Promise<NotificationJob | null> {
+    const nowIso = now.toISOString();
+    const result = await this.pool.query(
+      `WITH next AS (
+         SELECT id FROM jobs
+         WHERE kind = 'notification' AND run_at <= $1
+           AND (state IN ('pending','retry') OR (state = 'running' AND (lease_until IS NULL OR lease_until < $1)))
+         ORDER BY run_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+       )
+       UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = $2, updated_at = $1
+       FROM next WHERE jobs.id = next.id
+       RETURNING jobs.*`,
+      [nowIso, new Date(now.getTime() + leaseMs).toISOString()],
+    );
+    if (!result.rowCount) return null;
+    const row = result.rows[0]!;
+    const payload = row["payload"] as {
+      boardId: string;
+      subscriptionId: string;
+      publicationId: string;
+      telegramUserId: string;
+    };
+    return {
+      id: String(row["id"]),
+      boardId: payload.boardId,
+      subscriptionId: payload.subscriptionId,
+      publicationId: payload.publicationId,
+      telegramUserId: payload.telegramUserId,
+      attempts: Number(row["attempts"]),
+    };
   }
 
   async updatePublicationSource(

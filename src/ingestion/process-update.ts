@@ -3,6 +3,7 @@ import { normalizeEntity } from "../domain/templates.js";
 import type { TelegramMessage, TelegramUpdate } from "../domain/types.js";
 import { isAllowedHost, normalizeUrl, UrlError } from "../domain/url.js";
 import type { Repository } from "../storage/repository.js";
+import { enqueueNotificationsForPublication } from "../services/notify.js";
 import { extractLinks } from "./extract.js";
 
 export interface IngestResult {
@@ -93,6 +94,7 @@ export async function processUpdate(
           url: canonicalUrl,
           now,
         });
+        await enqueueNotificationsForPublication(repo, board.id, outcome.id, now);
       }
     } else if (outcome.status === "duplicate") duplicates += 1;
     else skipped += 1;

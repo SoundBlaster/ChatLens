@@ -94,6 +94,40 @@ export interface EnqueueEnrichmentInput {
   now: Date;
 }
 
+export interface Subscription {
+  id: string;
+  boardId: string;
+  telegramUserId: string;
+  filter: CatalogFilters;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface CreateSubscriptionInput {
+  boardId: string;
+  telegramUserId: string;
+  filter: CatalogFilters;
+  enabled: boolean;
+  now: Date;
+}
+
+export interface NotificationJob {
+  id: string;
+  boardId: string;
+  subscriptionId: string;
+  publicationId: string;
+  telegramUserId: string;
+  attempts: number;
+}
+
+export interface EnqueueNotificationInput {
+  boardId: string;
+  subscriptionId: string;
+  publicationId: string;
+  telegramUserId: string;
+  now: Date;
+}
+
 export interface Repository {
   readonly kind: "sqlite" | "postgres";
 
@@ -139,6 +173,16 @@ export interface Repository {
   completeJob(id: string, now: Date): Promise<void>;
   retryJob(id: string, runAt: Date): Promise<void>;
   failJob(id: string, now: Date): Promise<void>;
+  skipJob(id: string, now: Date): Promise<void>;
+
+  upsertSubscription(input: CreateSubscriptionInput): Promise<Subscription>;
+  listSubscriptions(boardId: string, telegramUserId: string): Promise<Subscription[]>;
+  listEnabledSubscriptions(boardId: string): Promise<Subscription[]>;
+  getSubscription(boardId: string, id: string): Promise<Subscription | null>;
+  deleteSubscription(boardId: string, telegramUserId: string, id: string): Promise<boolean>;
+
+  enqueueNotification(input: EnqueueNotificationInput): Promise<void>;
+  leaseNotification(now: Date, leaseMs: number): Promise<NotificationJob | null>;
   updatePublicationSource(
     boardId: string,
     publicationId: string,

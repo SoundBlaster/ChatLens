@@ -92,6 +92,16 @@ fuser -k 3001/tcp
   (анти‑бот/403) — это ожидаемо, без обхода; заголовок остаётся из message text.
 - `source_status`: 200 → available, 404/410 → unavailable, 403/429/timeout/5xx →
   unknown; unavailable скрывается в каталоге.
+- Подписки: хранится typed filter + `enabled` (явный opt-in через API; сохранение
+  фильтра без `enabled=true` ничего не отправляет). Outbox — `jobs` c
+  `kind=notification` и dedupe `notify:<subscription>:<publication>`. Worker
+  (`ENRICHMENT_WORKER=1` + bot token) перепроверяет подписку, видимость/срок/
+  source_status и membership (uncached `getChatMember`) прямо перед `sendMessage`.
+- Уведомления только на первое `active` у live ingestion; import/backfill/rebuild
+  не уведомляют. Пользователь должен заранее открыть/запустить бота, иначе
+  `sendMessage` вернёт ошибку, а job уйдёт в retry → failed (видно в `jobs`).
+- Exactly-once не гарантируется: crash между `sendMessage` и записью состояния
+  может дать дубль; состояние попыток хранится в `jobs`.
 - TTL считается от `source_date` (дата сообщения), не от момента импорта.
 - Неизвестный автор → `pending`; квота учитывает active+pending и не истёкшие;
   истёкшие квоту не расходуют.
@@ -107,8 +117,9 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**71 passed**, 8 PG skipped); Postgres отдельно:
-  `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`.
+- Тесты: по умолчанию SQLite (**111 passed**, 10 PG skipped); Postgres отдельно:
+  `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
+  (10 passed).
 - Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
 
 ## 8. Docker
@@ -163,6 +174,11 @@ fuser -k 3001/tcp
 enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing — последним**
 (явное решение).
 
-Ещё не сделано: проводка membership/sessions в роуты, webhook, обогащение, подписки,
-выплаты, rate limiting/CSRF, автоматизированный browser e2e (Playwright-браузеры не
-установлены; вёрстку проверяем скриншотами).
+Сделано: реальный доступ (sessions + getChatMember), постоянный HTTPS, enrichment/SSRF,
+подписки/outbox/worker доставки в бота, cert sync.
+
+Ещё не сделано: UI подписок в Mini App, автоматизированный browser e2e
+(Playwright-браузеры не установлены; вёрстку проверяем скриншотами), webhook
+(используется polling; опционально), Stars billing/entitlement, rate limiting/CSRF.
+Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
+уходит в retry/failed.
