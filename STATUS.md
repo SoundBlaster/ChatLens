@@ -19,7 +19,9 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | billing UI | admin-only status/invoice panel in the Mini App; `BILLING_ENFORCE=0` keeps access open for staged testing, `1` enables read-only/closed; screenshots checked at 234/312/375/768 |
 | billing layout screenshots | `/tmp/chatlens-shots-billing3` at 234/312/375/768; panel, buttons and select controls fit, select text no longer clipped |
 | quota eviction screenshots | `/tmp/chatlens-shots-quota` at 234/312/375/768; «Мои» shows 5 active cards plus an `evicted` badge for the oldest item, no horizontal overflow or clipped controls |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **4 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, admin billing panel, fake `openInvoice` invoice launch, no overflow at 234/312/375/768 |
+| `CL-SPEC-0010` acceptance evidence | shape + semantic validation clean; 4/4 criteria; `CL-SPEC-0010.scenarios.json` regenerated |
+| rules page screenshots | `/tmp/chatlens-shots-rules` at 234/312/375/768; «Правила» shows board values (example.com, 30 days, 5 cards), no horizontal overflow or clipped text |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **5 passed**: both templates, unknown fields, cross-board isolation, plain-language Rules with no cards, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **153 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -45,7 +47,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: 153 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 4 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 5 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -130,6 +132,13 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
   `?tab=subscriptions` deep link. Subscription JSON uses the same snake_case
   filter keys as catalog queries. Screenshots checked at 234/312/375/768 for
   product and vacancy boards, including a saved subscription.
+- `CL-SPEC-0010 Rules page`: read-only Mini App tab «Правила» at
+  `?tab=rules`. Plain-Russian explanations cover adding a link, allowed sites,
+  card lifetime, per-author limit, audience, review, Administrator-paid billing
+  and privacy/removal caveats; values come from `GET /v1/boards/:id`
+  (`allowed_domains`, `ttl_seconds`, `max_active_per_author`, `moderation`,
+  `access`). The tab does not load listings. Browser e2e asserts the content,
+  board values and zero cards; screenshots checked at 234/312/375/768.
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
   isolation, opt-in subscription save/reload/delete and overflow at 234/312/375/768.

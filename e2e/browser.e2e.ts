@@ -81,7 +81,7 @@ async function openBoard(
   const suffix = tab ? `&tab=${tab}` : "";
   await page.goto(`/?board=${boardId}${suffix}`);
   await expect(page.getByRole("heading", { name: "ChatLens" })).toBeVisible();
-  await expect(page.locator(".card, .subscription").first()).toBeVisible();
+  await expect(page.locator(".card, .subscription, .rules").first()).toBeVisible();
 }
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -151,6 +151,22 @@ test("renders both templates, ignores unknown fields and isolates boards", async
   await expect(page.getByText("bikes")).toBeVisible();
   await expect(page.getByText('Backend Engineer "E2E"')).toHaveCount(0);
   await expect(page.getByText("SHOULD_NOT_RENDER")).toHaveCount(0);
+  await expectNoOverflow(page);
+});
+
+test("shows plain-language board rules without catalog data", async ({ page, request }) => {
+  const board = await createBoard(request, "Rules E2E", "vacancy_v1");
+  await openBoard(page, board.boardId, "rules");
+  await expect(
+    page.getByRole("heading", { name: "Правила простыми словами" }),
+  ).toBeVisible();
+  await expect(page.locator(".rules__domains")).toHaveText("example.com");
+  await expect(page.getByText("1 день", { exact: false })).toBeVisible();
+  await expect(page.getByText("100 активных карточек", { exact: false })).toBeVisible();
+  await expect(page.getByText("Карточка появляется сразу", { exact: false })).toBeVisible();
+  await expect(page.getByText("Только участники этого чата", { exact: false })).toBeVisible();
+  await expect(page.getByText("30 дней для всей витрины", { exact: false })).toBeVisible();
+  await expect(page.locator("article.card")).toHaveCount(0);
   await expectNoOverflow(page);
 });
 

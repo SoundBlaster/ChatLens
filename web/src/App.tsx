@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { api, authHeaders } from "./api";
+import Rules from "./Rules";
 import type {
   BillingStatus,
   BoardInfo,
@@ -25,7 +26,7 @@ declare global {
   }
 }
 
-type Tab = "catalog" | "favorites" | "mine" | "subscriptions";
+type Tab = "catalog" | "favorites" | "mine" | "subscriptions" | "rules";
 
 const PRODUCT_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["category", "Категория"],
@@ -177,7 +178,8 @@ export default function App(): JSX.Element {
     const requested = query.get("tab");
     return requested === "favorites" ||
       requested === "mine" ||
-      requested === "subscriptions"
+      requested === "subscriptions" ||
+      requested === "rules"
       ? requested
       : "catalog";
   });
@@ -343,7 +345,7 @@ export default function App(): JSX.Element {
   }
 
   async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
-    if (!boardId || tab === "subscriptions") return;
+    if (!boardId || tab === "subscriptions" || tab === "rules") return;
     setLoading(true);
     setError(null);
     try {
@@ -519,7 +521,7 @@ export default function App(): JSX.Element {
       </header>
 
       <nav className="tabs">
-        {(["catalog", "favorites", "mine", "subscriptions"] as const).map((value) => (
+        {(["catalog", "favorites", "mine", "subscriptions", "rules"] as const).map((value) => (
           <button
             key={value}
             type="button"
@@ -532,7 +534,9 @@ export default function App(): JSX.Element {
                 ? "Избранное"
                 : value === "mine"
                   ? "Мои"
-                  : "Подписки"}
+                  : value === "subscriptions"
+                    ? "Подписки"
+                    : "Правила"}
           </button>
         ))}
       </nav>
@@ -678,11 +682,13 @@ export default function App(): JSX.Element {
         </section>
       ) : null}
 
+      {tab === "rules" && board ? <Rules board={board} /> : null}
+
       {error ? <p className="error">{error}</p> : null}
       {!boardId ? <p className="hint">Укажи id доски и нажми «Открыть».</p> : null}
       {loading ? <p className="hint">Загрузка…</p> : null}
 
-      {tab !== "subscriptions" ? (
+      {tab !== "subscriptions" && tab !== "rules" ? (
         <>
           <section className="grid">
             {items.map((item) =>

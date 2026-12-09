@@ -376,3 +376,69 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rules__intro,
+.rules__section {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.rules__intro h2,
+.rules__section h3 {
+  margin: 0 0 6px;
+}
+
+.rules__intro h2 {
+  font-size: 20px;
+}
+
+.rules__section h3 {
+  font-size: 16px;
+}
+
+.rules p,
+.rules li {
+  line-height: 1.45;
+}
+
+.rules p {
+  margin: 0;
+}
+
+.rules p + p,
+.rules ol + p,
+.rules ul + p {
+  margin-top: 8px;
+}
+
+.rules ol,
+.rules ul {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rules code {
+  overflow-wrap: anywhere;
+}
+
+.rules__domains {
+  overflow-wrap: anywhere;
+}
+
+.rules__example {
+  background: var(--panel-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 8px 10px;
+}

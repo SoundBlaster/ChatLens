@@ -1,0 +1,102 @@
+id: CL-SPEC-0010
+title: 'ChatLens — Member-facing Rules Page'
+kind: spec
+created_at: '2026-12-09T21:45:00Z'
+updated_at: '2026-12-09T23:32:00Z'
+status: specified
+maturity: 0.6
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0006
+- CL-SPEC-0007
+- CL-SPEC-0008
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- Board
+- BoardConfig
+- Member
+- Administrator
+- Listing
+acceptance:
+- A Member can open a read-only Rules tab without Telegram auth and see board-specific rules without catalog data.
+- The page explains in plain Russian how a link becomes a card, supported sites, card lifetime, per-author limit, audience, review, payment responsibility and privacy limits.
+- Displayed values come from BoardConfig for allowed_domains, ttl_seconds, max_active_per_author, moderation and access.
+- The page has no horizontal overflow at 234, 312, 375 and 768 pixels and keeps text readable.
+acceptance_evidence:
+- criterion: 'A Member can open a read-only Rules tab without Telegram auth and see board-specific rules without catalog data.'
+  evidence: >-
+    e2e/browser.e2e.ts `shows plain-language board rules without catalog data`
+    opens `?tab=rules`, asserts the Rules heading and asserts there are no
+    `article.card` elements. The page reads the public Board info endpoint and
+    renders no forms or write controls.
+- criterion: 'The page explains in plain Russian how a link becomes a card, supported sites, card lifetime, per-author limit, audience, review, payment responsibility and privacy limits.'
+  evidence: >-
+    web/src/Rules.tsx contains the member-facing copy: adding a link, allowed
+    sites, lifetime, per-author limit, audience, review mode, payment, and the
+    privacy/removal caveats. e2e/browser.e2e.ts asserts representative phrases
+    including `1 день`, `Карточка появляется сразу` and `30 дней для всей витрины`.
+- criterion: 'Displayed values come from BoardConfig for allowed_domains, ttl_seconds, max_active_per_author, moderation and access.'
+  evidence: >-
+    web/src/Rules.tsx formats `board.allowed_domains`, `ttl_seconds`,
+    `max_active_per_author`, `moderation` and `access`. The e2e fixture uses
+    example.com, one day and 100 active cards and asserts those rendered values.
+- criterion: 'The page has no horizontal overflow at 234, 312, 375 and 768 pixels and keeps text readable.'
+  evidence: >-
+    e2e/browser.e2e.ts uses `expectNoOverflow` at widths 234, 312, 375 and 768
+    for the Rules tab. Screenshots w234.png, w312.png, w375.png and w768.png in
+    /tmp/chatlens-shots-rules were captured with web/scripts/screenshots.sh and
+    inspected: no horizontal overflow and readable text at every width.
+specification:
+  objective: >-
+    Give Members a plain-language explanation of how the Board works before they
+    publish or rely on a Listing, using the same Board vocabulary and actual
+    configuration values instead of operator or engineering terminology.
+  scope:
+    in:
+    - A read-only Правила tab in the Mini App, reachable with `?tab=rules`.
+    - Plain-Russian explanations of publishing, allowed sites, lifetime, quota, audience, review, payment responsibility and privacy.
+    - Board-specific values from the public Board info endpoint.
+    - Responsive rendering at Telegram Mini App widths.
+    out:
+    - Custom per-Board rule text authored by Administrators.
+    - Legal terms, moderation policy, appeals and support workflow.
+    - Changes to ingestion, storage, billing or notification behavior.
+  behavior:
+  - The Rules tab is visible to Members and Administrators and does not require a write session.
+  - The tab is read-only and does not load listings, favorites or subscriptions.
+  - Values reflect the current BoardConfig; after a config change the page shows the new values on the next load.
+  - If a Board has no allowed domains, the page says that the Administrator decides which sites are allowed rather than inventing a domain.
+  - The payment copy says the Administrator pays for the whole Board; it does not promise a member-facing checkout.
+  constraints:
+  - No internal implementation terms such as ingestion, Publication, TTL or quota are exposed as unexplained labels.
+  - The page must not promise deletion synchronization, full anonymity or history completeness.
+  - The page is board-scoped and does not mix data from another Board.
+  bdd_scenarios:
+  - id: CL-RULES-001
+    scenario: Member opens the Rules tab
+    steps:
+    - Given a Member in a Board's community
+    - When the Member opens the Правила tab
+    - Then the page explains how links become cards
+    - And no catalog listings are loaded
+  - id: CL-RULES-002
+    scenario: Board settings are reflected in plain language
+    steps:
+    - Given a Board with configured domains, lifetime, per-author limit, moderation and access
+    - When the Rules tab renders
+    - Then those values are shown in ordinary Russian
+  - id: CL-RULES-003
+    scenario: Narrow Mini App viewport stays readable
+    steps:
+    - Given the Rules tab is open
+    - When the viewport is 234, 312, 375 or 768 pixels wide
+    - Then there is no horizontal overflow
+  open_questions:
+  - Whether Administrators should be able to replace or extend the default rules text is not decided.
+  - Legal terms and appeal/support wording need a product owner decision.
