@@ -120,7 +120,7 @@ Enable it only on the cloud instance:
 
 ```sh
 BILLING_ENABLED=1
-BILLING_PRICE_STARS=100
+BILLING_PRICE_STARS=1
 BILLING_SECRET=<random secret>
 ```
 

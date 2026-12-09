@@ -149,8 +149,10 @@ fuser -k 3001/tcp
 - Compose подхватывает `.env`; прокинуты `TELEGRAM_MODE`, `TELEGRAM_INSTANCE`,
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`, billing-переменные.
 - Local: `docker compose -p chatlens-local -f docker-compose.yml up -d --build`.
-- Prod: always `docker compose -p chatlens-prod -f docker-compose.prod.yml up -d --build`.
-  Не запускать local `docker-compose.yml` с `-p chatlens-prod`: он пересоздаст
+- Prod: используй `./scripts/deploy-prod.sh` (rsync + production compose +
+  health/data checks). Скрипт всегда передаёт
+  `-p chatlens-prod -f docker-compose.prod.yml`.
+- Не запускать local `docker-compose.yml` с `-p chatlens-prod`: он пересоздаст
   prod-контейнеры с local-volume. Health: `/health/ready`.
 - Если текущий shell без группы `docker` — `sg docker -c "..."`; после `usermod`
   нужен re-login (или `newgrp docker`).
@@ -183,6 +185,16 @@ fuser -k 3001/tcp
   регистрируются и отвечают 404.
 - Cloud: `BILLING_ENABLED=1`, `BILLING_PRICE_STARS=<int>`,
   `BILLING_SECRET=<random>`. Цена — конфигурация, не хардкод.
+- Управление прод-настройками без ручного редактирования `.env`:
+  ```sh
+  ./scripts/set-prod-billing.sh show
+  ./scripts/set-prod-billing.sh price 1
+  ./scripts/set-prod-billing.sh enforce 0
+  ./scripts/set-prod-billing.sh enable   # создаёт secret, если его нет
+  ./scripts/set-prod-billing.sh disable
+  ```
+  Скрипт делает backup `.env`, обновляет только разрешённые ключи, пересоздаёт
+  `api` через `docker-compose.prod.yml` и ждёт `/health/ready`.
 - `BILLING_ENFORCE=0` (по умолчанию) — счёт/оплата работают, но доступ не
   блокируется: удобно для реального тестирования админом. `BILLING_ENFORCE=1`
   включает read-only/closed после истечения; включать после live-проверки.
