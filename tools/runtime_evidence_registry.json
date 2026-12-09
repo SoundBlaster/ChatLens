@@ -1,0 +1,80 @@
+[
+  {
+    "spec_id": "CL-SPEC-0011",
+    "evidence_scope": "surface_level",
+    "artifact_refs": [
+      "specs/nodes/CL-SPEC-0011.yaml",
+      "src/api/app.ts",
+      "web/src/App.tsx",
+      "web/src/Rules.tsx",
+      "tests/api.test.ts",
+      "e2e/browser.e2e.ts",
+      "TRACEABILITY.md",
+      "STATUS.md"
+    ],
+    "runtime_entities": [
+      {
+        "entity_id": "chatlens.allowlist_update_endpoint",
+        "entity_kind": "http_route",
+        "label": "PUT /v1/boards/:id/allowed-domains"
+      },
+      {
+        "entity_id": "chatlens.allowlist_admin_panel",
+        "entity_kind": "mini_app_panel",
+        "label": "Administrator link allowlist panel"
+      },
+      {
+        "entity_id": "chatlens.allowlist_board_config_version",
+        "entity_kind": "board_config_version",
+        "label": "Versioned BoardConfig allowlist update"
+      }
+    ],
+    "observation_markers": [
+      {
+        "path": "src/api/app.ts",
+        "pattern": "\"/v1/boards/:id/allowed-domains\""
+      },
+      {
+        "path": "web/src/App.tsx",
+        "pattern": "Белый список ссылок"
+      },
+      {
+        "path": "web/src/App.tsx",
+        "pattern": "normalizeDomainInput"
+      },
+      {
+        "path": "tests/api.test.ts",
+        "pattern": "guards link allowlist updates"
+      }
+    ],
+    "outcome_markers": [
+      {
+        "path": "tests/api.test.ts",
+        "pattern": "updates the link allowlist without changing other board settings"
+      },
+      {
+        "path": "e2e/browser.e2e.ts",
+        "pattern": "updates the link allowlist from the administrator panel"
+      },
+      {
+        "path": "e2e/browser.e2e.ts",
+        "pattern": ".rules__domains"
+      }
+    ],
+    "adoption_markers": [
+      {
+        "path": "web/src/Rules.tsx",
+        "pattern": "board.allowed_domains.join"
+      },
+      {
+        "path": "TRACEABILITY.md",
+        "pattern": "administrator allowlist panel"
+      },
+      {
+        "path": "STATUS.md",
+        "pattern": "CL-SPEC-0011 Allowlist settings"
+      }
+    ],
+    "notes": "Surface evidence for the administrator allowlist update route, Mini App panel, versioned BoardConfig persistence, Rules refresh, validation tests, and narrow-viewport coverage. This is registry-backed repository evidence, not raw runtime telemetry."
+  }
+]

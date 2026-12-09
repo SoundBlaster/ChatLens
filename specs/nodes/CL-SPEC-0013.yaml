@@ -1,0 +1,118 @@
+id: CL-SPEC-0013
+title: 'ChatLens — Design System Components'
+kind: spec
+created_at: '2026-12-10T00:30:00Z'
+updated_at: '2026-12-10T00:30:00Z'
+status: outlined
+maturity: 0.3
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0012
+- CL-SPEC-0014
+- CL-SPEC-0006
+- CL-SPEC-0007
+- CL-SPEC-0010
+- CL-SPEC-0011
+source_refs:
+- ChatBoardsDesign/index.html
+- AGENTS.md
+- web/src/App.tsx
+- web/src/styles.css
+ontology_refs:
+- Board
+- Member
+- Administrator
+- Listing
+acceptance:
+- Header and bottom navigation share surface, border and spacing rules; the navigation is an equal-width grid with safe-area bottom inset and no item overflows at 234px.
+- Board selector, search input and filter chips share surface, radius and focus treatment; the chip row scrolls horizontally without widening the page.
+- Listing cards use one hierarchy for source and time, title, amount, location, tags and primary/secondary actions; long Russian text wraps or truncates without clipping or page overflow.
+- Panels, settings rows, empty states and toast reuse the same surface, text and action styles and do not introduce one-off variants.
+- Interactive controls define default, pressed, active, disabled and focus-visible states; icon-only controls have accessible names and at least a 44x44px touch target.
+acceptance_evidence:
+- criterion: 'Header and bottom navigation share surface, border and spacing rules; the navigation is an equal-width grid with safe-area bottom inset and no item overflows at 234px.'
+  evidence: >-
+    ChatBoardsDesign/index.html styles `header` and `nav` with the same surface
+    and line, but the navigation is still `justify-content:space-around`; at
+    234px the «Настройки» item extends to x=234.84 and produces a 1px document
+    overflow. The equal-width grid and safe-area inset are implementation targets.
+- criterion: 'Board selector, search input and filter chips share surface, radius and focus treatment; the chip row scrolls horizontally without widening the page.'
+  evidence: >-
+    The prototype gives the board selector, search field and chips the surface
+    token, but uses radii 16, 12 and 20 respectively and declares no
+    focus-visible style. The `.chips` row uses `overflow:auto`, so its items do not
+    widen the document; the shared focus treatment is still missing.
+- criterion: 'Listing cards use one hierarchy for source and time, title, amount, location, tags and primary/secondary actions; long Russian text wraps or truncates without clipping or page overflow.'
+  evidence: >-
+    The `card()` renderer in ChatBoardsDesign/index.html defines the source row,
+    title, amount, location, tags and action row in that order. At 234px the
+    amount wraps to two lines and the search placeholder is clipped, so the
+    long-text behavior is not yet acceptable.
+- criterion: 'Panels, settings rows, empty states and toast reuse the same surface, text and action styles and do not introduce one-off variants.'
+  evidence: >-
+    The prototype reuses `.panel` for settings rows, the saved empty state and
+    the subscriptions panel, but the toast uses a fixed `#243447` instead of a
+    semantic surface role. The shared variant contract must replace that
+    exception.
+- criterion: 'Interactive controls define default, pressed, active, disabled and focus-visible states; icon-only controls have accessible names and at least a 44x44px touch target.'
+  evidence: >-
+    The prototype defines an active chip and active navigation item but no
+    pressed, disabled or focus-visible styles. Bookmark, theme and filter buttons
+    render a 21px icon without padding or `aria-label`, so their touch target and
+    accessible name are below the required contract.
+specification:
+  objective: >-
+    Turn the visual language of the prototype into a small set of reusable
+    component contracts for the existing Mini App screens. The components carry
+    visual hierarchy and interaction states only; they do not decide product
+    behavior or information architecture.
+  scope:
+    in:
+    - Header and bottom navigation.
+    - Board selector, search input and filter chips.
+    - Listing card, tags, primary and secondary actions.
+    - Panels, settings rows, empty states and toast.
+    - Shared interaction states and accessible names.
+  out:
+    - New tabs, routes or navigation structure.
+    - Domain behavior, data fetching, auth, billing or moderation.
+    - Telegram UI component adoption or a new component library.
+  behavior:
+  - A component has one default shape and only the variants listed in this spec.
+  - Text must wrap by word; amounts, counts and short labels must not break through the middle of a number.
+  - Primary and secondary actions remain distinguishable without relying on color alone.
+  - Empty and error states use the same panel grammar as normal content.
+  - Icon-only controls always expose an accessible name and a touch target of at least 44x44px.
+  constraints:
+  - Existing functional screens keep their current behavior and data contract.
+  - Components must render at 234, 312, 375 and 768 pixels without horizontal page overflow.
+  - No component may read a raw palette value when a semantic token exists.
+  - The card must not hide source attribution, amount, location or action affordances.
+  bdd_scenarios:
+  - id: CL-DS-COMP-001
+    scenario: Navigation keeps equal items at the narrowest width
+    steps:
+    - Given the Mini App is open at 234 pixels
+    - When the bottom navigation renders
+    - Then all four items have equal width
+    - And no item causes horizontal page overflow
+  - id: CL-DS-COMP-002
+    scenario: Listing card keeps its hierarchy with long text
+    steps:
+    - Given a Listing with a long title, long amount and two actions
+    - When the card renders at 234 pixels
+    - Then the title and location wrap without clipping
+    - And the amount stays readable without breaking a number across lines
+  - id: CL-DS-COMP-003
+    scenario: Icon-only control is operable
+    steps:
+    - Given a bookmark, theme or filter control
+    - When the control is focused or tapped
+    - Then it has a visible focus state and an accessible name
+    - And its touch target is at least 44 by 44 pixels
+  open_questions:
+  - Whether the bottom navigation should stay four items or grow with existing product tabs is not decided.
+  - Whether the board selector should be a dropdown, sheet or inline list is not decided.
+  - Whether the toast should be the only transient feedback pattern or whether inline status rows are also needed is not decided.
