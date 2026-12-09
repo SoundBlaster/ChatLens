@@ -183,10 +183,10 @@ enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing �
 (явное решение).
 
 Сделано: реальный доступ (sessions + getChatMember), постоянный HTTPS, enrichment/SSRF,
-подписки/outbox/worker доставки в бота, cert sync.
+подписки/outbox/worker доставки в бота, UI подписок, browser e2e (Playwright),
+cert sync.
 
-Ещё не сделано: UI подписок в Mini App, автоматизированный browser e2e
-(Playwright-браузеры не установлены; вёрстку проверяем скриншотами), webhook
-(используется polling; опционально), Stars billing/entitlement, rate limiting/CSRF.
+Ещё не сделано: webhook (используется polling; опционально), Stars
+billing/entitlement, rate limiting/CSRF.
 Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
 уходит в retry/failed.

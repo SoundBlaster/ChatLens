@@ -48,11 +48,13 @@ acceptance_evidence:
 - criterion: 'Unknown Entity fields render as null or blank, never as 0 or false.'
   evidence: >-
     tests/domain.templates.test.ts verifies unknown product and vacancy fields are
-    null and wrong-typed values are null, never 0 or false.
+    null and wrong-typed values are null, never 0 or false; e2e/browser.e2e.ts
+    renders both templates without leaking unknown entity keys.
 - criterion: 'No cross-Board data appears in any listing, filter or favorite response.'
   evidence: >-
     tests/storage.test.ts `keeps tenant data isolated` and `keeps favorites within
-    one board` show board-scoped listings and favorites.
+    one board` show board-scoped listings and favorites; e2e/browser.e2e.ts opens
+    two boards and asserts each catalog does not render the other board's listing.
 - criterion: 'Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.'
   evidence: >-
     tests/storage.test.ts and tests/storage.pg.test.ts `applies typed product

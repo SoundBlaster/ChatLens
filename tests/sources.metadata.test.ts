@@ -69,6 +69,22 @@ describe("metadata extraction", () => {
     });
   });
 
+  it("decodes HTML entities in JSON-LD strings", () => {
+    const html = `<script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Начинающий Повар-кассир &quot;Блохина&quot;",
+      hiringOrganization: { "@type": "Organization", name: "A &amp; B" },
+      skills: ["C# &amp; .NET"],
+    })}</script>`;
+    const entity = extractEntity("vacancy_v1", html);
+    expect(entity).toMatchObject({
+      title: 'Начинающий Повар-кассир "Блохина"',
+      company: "A & B",
+      skills: ["C# & .NET"],
+    });
+  });
+
   it("returns nulls for unknown values", () => {
     expect(extractEntity("product_v1", "<html></html>")).toEqual(emptyEntity("product_v1"));
     expect(extractEntity("vacancy_v1", "<html></html>")).toEqual(emptyEntity("vacancy_v1"));

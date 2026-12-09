@@ -107,7 +107,7 @@ function findNode(
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  return typeof value === "string" ? clean(value) : null;
 }
 
 function asNumber(value: unknown): number | null {
@@ -155,7 +155,7 @@ function productEntity(
     asString(meta.get("product:price:currency")) ??
     asString(meta.get("og:price:currency"));
   const imageRaw = product?.["image"];
-  const image = typeof imageRaw === "string" ? imageRaw : Array.isArray(imageRaw) ? asString(imageRaw[0]) : null;
+  const image = Array.isArray(imageRaw) ? asString(imageRaw[0]) : asString(imageRaw);
   return normalizeEntity("product_v1", {
     title: asString(product?.["name"]) ?? asString(meta.get("og:title")) ?? pageTitle(html),
     price_amount: price,
@@ -216,9 +216,12 @@ function vacancyEntity(
   const skillsRaw = job?.["skills"] ?? job?.["qualifications"];
   let skills: string[] | null = null;
   if (Array.isArray(skillsRaw)) {
-    skills = skillsRaw.filter((item): item is string => typeof item === "string");
-  } else if (typeof skillsRaw === "string") {
-    skills = [skillsRaw];
+    skills = skillsRaw
+      .map((item) => asString(item))
+      .filter((item): item is string => item !== null);
+  } else {
+    const skill = asString(skillsRaw);
+    skills = skill ? [skill] : null;
   }
 
   return normalizeEntity("vacancy_v1", {

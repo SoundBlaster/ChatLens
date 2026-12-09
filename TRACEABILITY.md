@@ -9,10 +9,10 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 | FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, board uniqueness per chat/topic, `tests/domain.config.test.ts`, `tests/api.test.ts` |
 | FR-03 Live ingestion | yes | `src/ingestion/*`, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts` |
 | FR-04 Backfill | partial | `src/services/import.ts`, `tests/api.test.ts` (import); browser parser pending |
-| FR-05 Catalog | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts` |
+| FR-05 Catalog | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` (both templates, unknown fields, board isolation) |
 | FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, quota in `sqlite.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts` |
 | FR-07 Anonymity | yes (catalog) | public listing projection in `src/api/app.ts`, `tests/api.test.ts` |
-| FR-08 Subscriptions | yes (MVP) | backend/API/worker + Mini App «Подписки» tab: typed filters, explicit opt-in, outbox dedupe, membership recheck, no history notifications; `src/services/notify.ts`, `src/worker/notifications.ts`, `tests/worker.notifications.test.ts`, `tests/domain.subscriptions.test.ts`, `tests/api.test.ts`, `web/src/App.tsx`; real `sendMessage` smoke/browser e2e pending |
+| FR-08 Subscriptions | yes (MVP) | backend/API/worker + Mini App «Подписки» tab: typed filters, explicit opt-in, outbox dedupe, membership recheck, no history notifications; `src/services/notify.ts`, `src/worker/notifications.ts`, `tests/worker.notifications.test.ts`, `tests/domain.subscriptions.test.ts`, `tests/api.test.ts`, `web/src/App.tsx`, `e2e/browser.e2e.ts` (save/reload/delete); real `sendMessage` delivery observed |
 | FR-09 Moderation | partial | hide/approve + block-author routes and tests; pending-approval workflow and browser tests pending |
 | FR-10 Freshness | yes (MVP) | `src/sources/*`, enrichment worker, `source_status` mapping and catalog exclusion; `tests/sources.ssrf.test.ts`, `tests/worker.enrichment.test.ts`, `tests/domain.lifecycle.test.ts` |
 | FR-11 Cloud billing | pending | not implemented |

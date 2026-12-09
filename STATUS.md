@@ -12,7 +12,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `npm test` (`vitest run`) | 20 files, **116 passed**, 10 PG skipped |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **2 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| `npm test` (`vitest run`) | 20 files, **117 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -23,7 +24,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
 | subscription filter recheck | live enrichment jobs re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false` |
-| enrichment transport fix + live push | fixed Node `{all:true}` lookup in SSRF transport; `spb.hh.ru` fetched, salary 100000–140000 extracted, matching notification job sent (`done`); membership `null` now retries |
+| enrichment transport fix + live push | fixed Node `{all:true}` lookup in SSRF transport; `spb.hh.ru` fetched, salary 100000–140000 extracted, matching notification job sent (`done`); membership `null` now retries; bot delivery observed |
+| JSON-LD HTML entities | `src/sources/metadata.ts` now decodes entities in JSON-LD strings (`&quot;`, `&amp;`); regression test added; prod publication title repaired in place |
 | prod subscription UI deploy | commits `3fb9f73` (UI) + `9b11673` (filter recheck); `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
 | `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
@@ -32,12 +34,14 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
 (SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 16,
-workers 13 (enrichment 3 + notifications 10) = 116 default; plus `storage.pg` 10
+workers 13 (enrichment 3 + notifications 10) = 117 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
-contains the Mini App subscription UI; the current slice fixes the SSRF transport
-lookup, post-enrichment filter recheck and membership retry; `api`/`web` are deployed.
+contains the Mini App subscription UI; commit `7efa1aa` fixes the SSRF transport
+lookup, post-enrichment filter recheck and membership retry. The current slice
+adds JSON-LD HTML-entity decoding and Playwright browser e2e; API is deployed,
+e2e/entity changes are not committed yet.
 
 ## Implemented (maps to specs)
 
@@ -82,6 +86,7 @@ lookup, post-enrichment filter recheck and membership retry; `api`/`web` are dep
   loopback/link-local/reserved ranges rejected, 3 redirects / 10s / 1 MiB, no
   cookies), `jobs` queue with lease (`FOR UPDATE SKIP LOCKED` in PostgreSQL,
   transaction lease in SQLite), worker loop, enqueue on live ingest and import.
+  JSON-LD strings are HTML-entity decoded before normalization (`&quot;` → `"`).
   Enabled on the server (`ENRICHMENT_WORKER=1`). Real `hh.ru` pages now enrich
   (salary/company/location via OG/JSON-LD); intermittent DDoS-Guard 403/timeouts
   still map to `unknown`, with no bypass.
@@ -101,6 +106,9 @@ lookup, post-enrichment filter recheck and membership retry; `api`/`web` are dep
   `?tab=subscriptions` deep link. Subscription JSON uses the same snake_case
   filter keys as catalog queries. Screenshots checked at 234/312/375/768 for
   product and vacancy boards, including a saved subscription.
+- Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
+  and Vite, then verifies both templates, unknown-field suppression, cross-board
+  isolation, opt-in subscription save/reload/delete and overflow at 234/312/375/768.
 - Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
   `sendMessage`, `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
   `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);
@@ -135,8 +143,7 @@ Done: real Telegram access (session + `getChatMember`), permanent HTTPS
 subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI.
 
 Next:
-1. Browser e2e (Playwright) for catalog and subscriptions; real Telegram
-   `sendMessage` smoke with a user who started the bot.
+1. Commit the HTML-entity fix and Playwright e2e slice; redeploy API if needed.
 2. Webhook (optional; polling works).
 3. **Billing / entitlement — last (explicit decision).**
 
@@ -144,13 +151,14 @@ Current operational nuances: `docs/OPERATIONS.md`.
 
 ## Not implemented yet
 
-- Automated browser e2e for both templates (Playwright browsers not installed);
-  the Mini App builds and was smoke-checked against a live demo board;
-  subscription UI was checked with screenshots only.
-- Real Telegram notification smoke (needs a user who has started the bot).
+- Browser e2e covers the local SQLite API; production Telegram auth is still
+  smoke-checked manually.
+- Real Telegram notification delivery was observed; message exactly-once and
+  quote/title rendering for already-stored rows still depend on source data.
 - Real Telegram webhook (polling is used instead).
 - Stars billing/entitlement, rate limiting, CSRF.
-- Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` normally
+- Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
+  entities are decoded during extraction; `hh.ru` normally
   enriches but DDoS-Guard can intermittently return 403/timeout (`unknown`), so a
   salary/company filter may not match every attempt.
 - A true concurrent multi-process quota race test is not run; Postgres uses a

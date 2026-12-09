@@ -71,7 +71,8 @@ acceptance_evidence:
 - criterion: 'Enrichment extracts template metadata from Open Graph and JSON-LD, keeping unsupported values null.'
   evidence: >-
     tests/sources.metadata.test.ts covers Open Graph product fields, JSON-LD
-    Product, JSON-LD JobPosting and null fallbacks for both templates.
+    Product, JSON-LD JobPosting, HTML-entity decoding (quotes/ampersands) and
+    null fallbacks for both templates.
 - criterion: 'Source status maps a successful fetch to available, 404/410 to unavailable, and 403/429/5xx/timeout to unknown.'
   evidence: >-
     tests/sources.ssrf.test.ts `GenericSourceAdapter status mapping` covers

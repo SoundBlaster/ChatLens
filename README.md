@@ -50,7 +50,10 @@ curl -s localhost:3000/v1/boards/<boardId>/listings -H 'x-telegram-user-id: 42'
 npm install --prefix web
 npm run dev:web      # http://127.0.0.1:5174, proxies /v1 to the API on :3000
 npm run build:web    # static build in web/dist
+npm run test:e2e     # Playwright browser e2e (starts local SQLite API + Vite)
 ```
+
+First run: `npx playwright install chromium`.
 
 Open `http://127.0.0.1:5174/?board=<boardId>` (or set the board id in the UI).
 For local development set a Telegram user id and the `admin` toggle; inside a
