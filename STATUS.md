@@ -31,6 +31,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | live Stars smoke (2026-12-09) | real admin invoice at 1 XTR paid in Telegram; exactly 1 Payment recorded (1 XTR), board `c9544a05-…` active until `2027-01-08T20:20:50Z`; log `billing payment recorded`; no rejection; entitlement active with `BILLING_ENFORCE=0` |
 | prod Telegram webhook switch (2026-12-09) | polling had 38 `fetch failed` errors/hour; `pre_checkout_query` was missed and a 1-Star invoice closed unpaid. `TELEGRAM_MODE=webhook`, `TELEGRAM_WEBHOOK_URL=https://chatlens.specgraph.tech/v1/telegram/webhook/default`; setWebhook succeeded, `getWebhookInfo` pending 0; membership reads now retry once on transient Telegram errors |
 | prod billing deploy (2026-12-09) | `./scripts/deploy-prod.sh` synced code and rebuilt api/web with `docker-compose.prod.yml`; existing PostgreSQL volume intact (1 board, 7 publications); `BILLING_ENABLED=1`, price **1 Star**, `BILLING_ENFORCE=0`; `/health/ready` 200 postgres; unauthenticated billing route 403 (registered) |
+| live webhook ingestion smoke (2026-12-09) | update `196538548` / message 21 created active `https://m.avito.ru/...` Publication; update `196538547` / message 20 (bare `avito.ru`, not a full HTTPS URL) produced no card, as expected |
+| prod allowlist deploy (2026-12-09) | commit `f8eeb74`; api/web rebuilt, `/health/ready` 200 postgres, data `1/7/1`; public URL 200 after one transient TLS EOF; unauthenticated `PUT /allowed-domains` 403; screenshots `/tmp/chatlens-shots-domains-prod` at 234/312/375/768 |
 | public HTTPS | permanent `https://chatlens.specgraph.tech/` on 443 via the platform Caddy ingress: valid Let's Encrypt cert, `managed.specgraph.tech` still healthy. Ingress config patched with backups `/srv/0al/platform/deploy/hosted-managed/Caddyfile.bak.*` and `docker-compose.hosted-managed-production.example.yml.bak.*` |
 | hosting | Timeweb VPS in Russia (`46.229.214.241`). Mini App loads directly and via a USA VPN exit; some VPN exit countries block/do not resolve Russian IPs (not a server issue). Let's Encrypt cert copied into the ingress and synced daily by `/usr/local/bin/chatlens-cert-sync.sh` (cron `/etc/cron.d/chatlens-cert`). |
 | Mini App (Telegram iOS) | menu button and catalog work; `POST /v1/auth/telegram` 200, `listings` 200; fixed the pre-auth 401 race. Menu button now `https://chatlens.specgraph.tech/?board=…` |
@@ -172,6 +174,8 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
 
 `GET /health/live`, `GET /health/ready`,
 `POST /v1/auth/telegram`, `POST /v1/boards`, `GET /v1/boards/:id`, `PATCH /v1/boards/:id`,
+`PUT /v1/boards/:id/allowed-domains`,
+`GET /v1/boards/:id/billing`, `POST /v1/boards/:id/billing/invoice`,
 `POST /v1/telegram/webhook/:instance`,
 `POST /v1/boards/:id/import`,
 `GET /v1/boards/:id/export`,
@@ -187,40 +191,50 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
 
 Done: real Telegram access (session + `getChatMember`), permanent HTTPS
 `https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync,
-subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI, optional
-webhook-mode registration.
+subscriptions/outbox/bot delivery backend, Mini App «Подписки», «Правила» and
+administrator allowlist UI, live webhook ingestion, Stars billing MVP.
+
+`CL-SPEC-0008` is complete for the MVP (6/6 evidence). Production billing is
+enabled at 1 Star with `BILLING_ENFORCE=0`; this is an operational staging
+choice, not an open acceptance criterion.
 
 Next:
-1. Add rate limiting/CSRF before public exposure, then enable enforcement.
-2. Recurring Stars subscriptions/cancellation remain out of MVP scope.
+1. Add rate limiting/CSRF, then decide whether to enable `BILLING_ENFORCE=1`.
+2. Run a live refund smoke only with operator approval.
+3. Clean up remaining graph evidence gaps (`CL-SPEC-0005`, `CL-SPEC-0006`,
+   `CL-SPEC-0009`) and the stale `CL-SPEC-0006` sidecar.
+4. Recurring Stars subscriptions/cancellation remain out of MVP scope.
 
-Current operational nuances: `docs/OPERATIONS.md`.
+See `BLOCKERS.md` for the authoritative open-blocker list and `docs/OPERATIONS.md`
+for operations.
 
-## Not implemented yet
+## Open operational gaps
 
-- Browser e2e covers the local SQLite API; production Telegram auth is still
+- Rate limiting and CSRF protection are not implemented; do not enable
+  `BILLING_ENFORCE=1` until they are.
+- A live Stars refund smoke has not been run; reconciliation code and tests exist.
+- A true multi-process concurrent quota race test has not been run; Postgres uses
+  a board-row lock, SQLite uses a single connection.
+- Browser e2e covers the local SQLite API; production Telegram auth/isolation is
   smoke-checked manually.
-- Real Telegram notification delivery was confirmed by the operator, including a
+- Real Telegram notification delivery is confirmed by the operator, including a
   quoted title; message exactly-once remains an API limitation.
-- At `max_active_per_author`, live ingestion marks the oldest active/pending
-  Publication `evicted` and publishes the new one; the source Telegram message is
-  retained and the evicted card disappears from the catalog. History import still
-  skips over-quota records instead of evicting live data.
-- Webhook mode is active in production and `setWebhook` succeeded; an ingestion
-  smoke after the switch is still pending.
+- Some graph evidence is stale: `CL-SPEC-0005` lacks expired-history/no-notification
+  evidence, `CL-SPEC-0006` has two unfilled criteria and a stale sidecar hash,
+  and `CL-SPEC-0009` still lacks fresh-Compose/self-hosted/real-Telegram evidence.
+
+## Intentional product limits
+
 - Billing UI is admin-only; there is no member-facing payment prompt.
-- The Mini App calls `Telegram.WebApp.openInvoice` for Stars invoices; the
-  `invoiceClosed` callback refreshes entitlement after `paid` and shows
-  cancelled/failed/pending states.
-- Production billing is enabled with `BILLING_ENFORCE=0` and a successful 1-Star live payment; enable enforcement only after rate limiting/CSRF.
-- Recurring Stars subscriptions/cancellation and refund smoke are pending.
-- Rate limiting and CSRF protection are pending.
+- Recurring Stars subscriptions/cancellation are out of MVP scope.
+- A removed allowlist domain does not hide already published cards; the next
+  ingestion is filtered by the new list.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
-  entities are decoded during extraction; `hh.ru` normally
-  enriches but DDoS-Guard can intermittently return 403/timeout (`unknown`), so a
+  entities are decoded during extraction; `hh.ru` normally enriches but
+  DDoS-Guard can intermittently return 403/timeout (`unknown`), so a
   salary/company filter may not match every attempt.
-- A true concurrent multi-process quota race test is not run; Postgres uses a
-  board-row lock, SQLite uses a single connection.
+- History import skips over-quota records; live ingestion evicts the oldest
+  active/pending Publication and keeps the source Telegram message.
 
 ## Known limitations (carried from specs)
 

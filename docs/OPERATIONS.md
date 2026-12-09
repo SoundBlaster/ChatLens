@@ -280,11 +280,11 @@ enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing �
 подписки/outbox/worker доставки в бота, UI подписок, browser e2e (Playwright),
 cert sync, Stars billing backend/webhook + refund reconciliation CLI.
 
-Webhook mode включён в production, `setWebhook` принят, `pending_update_count=0`.
-Stars billing/entitlement реализован в коде и
-тестах, но live-платёж и production-включение ещё не выполнялись. Осталось:
-rate limiting/CSRF, recurring-подписки, production billing smoke.
-Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
+Webhook mode включён в production, `setWebhook` принят, `pending_update_count=0`;
+live webhook ingestion проверен на Avito-публикации. Stars billing/entitlement
+реализован и проверен live-платежом 1 XTR; `BILLING_ENFORCE=0` оставлен
+намеренно. Осталось: rate limiting/CSRF перед enforcement, live refund smoke,
+recurring-подписки. При сбое `sendMessage` job
 уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
 TTL/status публикации, membership и лимит `max_active_per_author` (при полной
 квоте старейшая запись вытесняется, уведомление получает новая).
