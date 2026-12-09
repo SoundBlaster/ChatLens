@@ -33,9 +33,9 @@ Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
 workers 10 (enrichment 3 + notifications 7) = 111 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
-No linter is configured yet; `tsc --noEmit` is the static gate. Commit `d263366`
-contains the subscriptions backend/outbox slice; Mini App subscription UI changes
-are uncommitted.
+No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
+contains the Mini App subscription UI and snake_case subscription JSON; `api`
+and `web` are deployed to production.
 
 ## Implemented (maps to specs)
 
