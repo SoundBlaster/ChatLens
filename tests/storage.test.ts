@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { authorKey } from "../src/domain/author.js";
+import type { Board, BoardConfig } from "../src/domain/types.js";
+import { normalizeEntity } from "../src/domain/templates.js";
+import { SqliteRepository } from "../src/storage/sqlite.js";
+import type { OccurrenceInput } from "../src/storage/repository.js";
+
+const NOW = new Date("2026-06-01T12:00:00Z");
+
+function config(overrides: Partial<BoardConfig["publication"]> = {}): BoardConfig {
+  return {
+    schema_version: 1,
+    name: "Jobs",
+    source: { chat_id: "-1001", topic_id: null },
+    access: "members",
+    entity_schema: "vacancy_v1",
+    allowed_domains: ["example.com"],
+    publication: {
+      ttl_seconds: 3600,
+      max_active_per_author: 5,
+      moderation: "automatic",
+      anonymous: true,
+      ...overrides,
+    },
+  };
+}
+
+async function setup(publicationOverrides: Partial<BoardConfig["publication"]> = {}) {
+  const repo = new SqliteRepository();
+  const board = await repo.createBoard({
+    config: config(publicationOverrides),
+    secret: "board-secret",
+    now: NOW.toISOString(),
+  });
+  return { repo, board };
+}
+
+function occurrence(
+  board: Board,
+  overrides: Partial<OccurrenceInput> = {},
+): OccurrenceInput {
+  return {
+    board,
+    chatId: board.chatId,
+    messageId: 1,
+    canonicalUrl: "https://example.com/item/1",
+    sourceDate: NOW.toISOString(),
+    authorKey: authorKey(board.secret, 42),
+    entity: normalizeEntity("vacancy_v1", { title: "Role" }),
+    now: NOW,
+    ...overrides,
+  };
+}
+
+describe("SqliteRepository", () => {
+  it("deduplicates source events by (instance, update_id)", async () => {
+    const { repo } = await setup();
+    expect((await repo.recordEvent("bot", 10, { a: 1 })).duplicate).toBe(false);
+    expect((await repo.recordEvent("bot", 10, { a: 1 })).duplicate).toBe(true);
+    expect((await repo.recordEvent("bot", 11, { a: 1 })).duplicate).toBe(false);
+  });
+
+  it("deduplicates the same occurrence", async () => {
+    const { repo, board } = await setup();
+    const first = await repo.upsertOccurrence(occurrence(board));
+    const second = await repo.upsertOccurrence(occurrence(board));
+    expect(first.status).toBe("inserted");
+    expect(second.status).toBe("duplicate");
+    expect(await repo.listOccurrences(board.id, board.chatId, 1)).toHaveLength(1);
+  });
+
+  it("enforces per-author quota for new active occurrences", async () => {
+    const { repo, board } = await setup({ max_active_per_author: 1 });
+    expect((await repo.upsertOccurrence(occurrence(board, { messageId: 1 }))).status).toBe(
+      "inserted",
+    );
+    expect(
+      (
+        await repo.upsertOccurrence(
+          occurrence(board, { messageId: 2, canonicalUrl: "https://example.com/item/2" }),
+        )
+      ).status,
+    ).toBe("quota");
+  });
+
+  it("does not charge quota for an already-expired record", async () => {
+    const { repo, board } = await setup({ max_active_per_author: 1 });
+    const old = new Date("2020-01-01T00:00:00Z").toISOString();
+    expect((await repo.upsertOccurrence(occurrence(board, { sourceDate: old }))).status).toBe(
+      "expired",
+    );
+    expect(
+      (
+        await repo.upsertOccurrence(
+          occurrence(board, { messageId: 2, canonicalUrl: "https://example.com/item/2" }),
+        )
+      ).status,
+    ).toBe("inserted");
+  });
+
+  it("keeps tenant data isolated", async () => {
+    const repo = new SqliteRepository();
+    const a = await repo.createBoard({ config: config(), secret: "a", now: NOW.toISOString() });
+    const bConfig = config();
+    bConfig.source = { chat_id: "-1002", topic_id: null };
+    const b = await repo.createBoard({ config: bConfig, secret: "b", now: NOW.toISOString() });
+    await repo.upsertOccurrence(occurrence(a));
+    expect((await repo.listCatalog({ boardId: a.id, now: NOW, limit: 10 })).items).toHaveLength(1);
+    expect((await repo.listCatalog({ boardId: b.id, now: NOW, limit: 10 })).items).toHaveLength(0);
+  });
+
+  it("collapses duplicate URLs into one catalog listing", async () => {
+    const { repo, board } = await setup();
+    const older = new Date("2026-06-01T11:30:00Z").toISOString();
+    const newer = new Date("2026-06-01T11:45:00Z").toISOString();
+    await repo.upsertOccurrence(occurrence(board, { messageId: 1, sourceDate: older }));
+    await repo.upsertOccurrence(occurrence(board, { messageId: 2, sourceDate: newer }));
+    const { items } = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.messageId).toBe(2);
+  });
+
+  it("reconciles edits by hiding removed URLs and preserving manual hides", async () => {
+    const { repo, board } = await setup();
+    await repo.upsertOccurrence(occurrence(board));
+    const keep = await repo.upsertOccurrence(
+      occurrence(board, { canonicalUrl: "https://example.com/item/keep" }),
+    );
+    await repo.reconcileEdit(board.id, board.chatId, 1, ["https://example.com/item/keep"], NOW);
+    const rows = await repo.listOccurrences(board.id, board.chatId, 1);
+    const removed = rows.find((row) => row.canonicalUrl.endsWith("/1"));
+    const kept = rows.find((row) => row.canonicalUrl.endsWith("/keep"));
+    expect(removed?.visibility).toBe("hidden");
+    expect(kept?.visibility).toBe("active");
+    expect(keep.status).toBe("inserted");
+  });
+
+  it("keeps favorites within one board", async () => {
+    const repo = new SqliteRepository();
+    const a = await repo.createBoard({ config: config(), secret: "a", now: NOW.toISOString() });
+    const bConfig = config();
+    bConfig.source = { chat_id: "-1002", topic_id: null };
+    const b = await repo.createBoard({ config: bConfig, secret: "b", now: NOW.toISOString() });
+    const pub = await repo.upsertOccurrence(occurrence(a));
+    await repo.addFavorite(a.id, "777", pub.id!);
+    expect(await repo.listFavorites(a.id, "777", NOW)).toHaveLength(1);
+    expect(await repo.listFavorites(b.id, "777", NOW)).toHaveLength(0);
+  });
+
+  it("paginates the catalog with a stable keyset cursor", async () => {
+    const { repo, board } = await setup();
+    for (let i = 1; i <= 3; i += 1) {
+      await repo.upsertOccurrence(
+        occurrence(board, {
+          messageId: i,
+          canonicalUrl: `https://example.com/item/${i}`,
+          sourceDate: new Date(Date.UTC(2026, 5, 1, 11, i)).toISOString(),
+        }),
+      );
+    }
+    const first = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 2 });
+    expect(first.items).toHaveLength(2);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await repo.listCatalog({
+      boardId: board.id,
+      now: NOW,
+      limit: 2,
+      cursor: first.nextCursor,
+    });
+    expect(second.items).toHaveLength(1);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("keeps manually moderated records pending and out of the catalog", async () => {
+    const { repo, board } = await setup({ moderation: "manual" });
+    await repo.upsertOccurrence(occurrence(board));
+    expect((await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 })).items).toHaveLength(
+      0,
+    );
+    expect((await repo.listOccurrences(board.id, board.chatId, 1))[0]?.visibility).toBe("pending");
+  });
+});

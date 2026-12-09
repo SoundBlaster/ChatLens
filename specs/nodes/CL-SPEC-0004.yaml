@@ -1,0 +1,125 @@
+id: CL-SPEC-0004
+title: 'ChatLens — Ingestion and Source Projection'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0003
+- CL-SPEC-0006
+source_refs:
+- PRD.md
+- ADR.md
+ontology_refs:
+- SourceEvent
+- Publication
+- CanonicalURL
+- Entity
+- Quota
+- TTL
+- Visibility
+- SourceStatus
+- Job
+- Template
+acceptance:
+- A repeated update does not create a duplicate Publication.
+- Editing a message recomputes its URL set and hides removed occurrences while preserving manual hides.
+- URL entities are extracted correctly from text, text_link and caption_entities using UTF-16 offsets, including emoji.
+- Credentials, nonstandard ports and disallowed hosts are rejected during URL normalization.
+- SSRF tests cover redirect and DNS resolution; unit tests make no network calls.
+- An expired occurrence does not consume quota.
+- Over-quota messages are not published, and the source message is not deleted.
+acceptance_evidence:
+- criterion: 'A repeated update does not create a duplicate Publication.'
+  evidence: >-
+    tests/ingestion.process.test.ts `is idempotent for a repeated update` shows a
+    second delivery inserts 0 and reports duplicates 1; tests/storage.test.ts
+    `deduplicates the same occurrence` confirms a single stored row.
+- criterion: 'URL entities are extracted correctly from text, text_link and caption_entities using UTF-16 offsets, including emoji.'
+  evidence: >-
+    tests/ingestion.extract.test.ts covers a UTF-16 emoji offset before a URL, a
+    text_link target, and a caption_entities URL.
+- criterion: 'Credentials, nonstandard ports and disallowed hosts are rejected during URL normalization.'
+  evidence: >-
+    tests/domain.url.test.ts rejects http, credentials and nonstandard ports and
+    checks exact/subdomain allowlisting; tests/ingestion.process.test.ts
+    `drops disallowed domains` skips an off-allowlist host.
+- criterion: 'An expired occurrence does not consume quota.'
+  evidence: >-
+    tests/storage.test.ts `does not charge quota for an already-expired record`
+    stores an expired row (status expired) and then allows a fresh active insert;
+    tests/domain.lifecycle.test.ts confirms expired rows do not count toward quota.
+- criterion: 'Over-quota messages are not published, and the source message is not deleted.'
+  evidence: >-
+    tests/storage.test.ts `enforces per-author quota for new active occurrences`
+    returns quota for the second new occurrence. The service has no code path that
+    deletes source messages.
+specification:
+  objective: >-
+    Convert live Telegram updates into normalized Publication occurrences through a
+    durable, idempotent pipeline, then enrich them safely within the source boundary.
+  scope:
+    in:
+    - Durable acceptance of a SourceEvent before the webhook returns 200, then asynchronous processing by a Job.
+    - Chat and topic filtering before extraction.
+    - URL entity extraction from text, text_link and caption_entities using UTF-16 offsets.
+    - CanonicalURL normalization and exact-or-allowed-subdomain checks.
+    - Transactional upsert that locks the Board row and enforces Quota, blocklist and existing-occurrence dedupe.
+    - Edit reconciliation: removed URLs become hidden, existing manual hides are preserved.
+    - Enrichment through a SourceAdapter that returns Entity fields, evidence and SourceStatus.
+    - Notify only on the first active visibility for live ingestion, never for backfill or rebuild.
+    out:
+    - History import, catalog presentation, billing and notification delivery details.
+  behavior:
+  - Distinct source messages carrying the same CanonicalURL are separate Publications but one Listing.
+  - A 404 or 410 may mark the source unavailable; 403, 429 and timeouts leave SourceStatus unknown with backoff.
+  - Enumeration and defaultability rules: unknown Entity values are null, never 0 or false.
+  - Untrusted page content is data, never instructions.
+  constraints:
+  - Fetch only allowlisted HTTPS hosts; validate every redirect and DNS answer; reject private, loopback, link-local and reserved IPv4/IPv6; connect to the validated address with correct TLS hostname.
+  - Limit to 3 redirects, 10 second timeout and 1 MiB response; send no cookies or credentials.
+  - Do not fetch user-supplied arbitrary URLs outside this boundary; no browser automation or CAPTCHA bypass.
+  - Retain permitted fragments and minimal metadata only; never store the full chat text.
+  bdd_scenarios:
+  - id: CL-ING-001
+    scenario: Repeated update is idempotent
+    steps:
+    - Given an accepted SourceEvent with a valid link
+    - When the same update is delivered again
+    - Then exactly one Publication exists for that message and URL
+    - And the quota is charged once
+  - id: CL-ING-002
+    scenario: Edit reconciliation preserves manual hides
+    steps:
+    - Given a Publication that an Author hid manually
+    - When the source message is edited to remove its URL
+    - Then the removed occurrence stays hidden
+    - And the manual hide is not cleared
+  - id: CL-ING-003
+    scenario: Entities are extracted using UTF-16 offsets
+    steps:
+    - Given a message with an emoji before a text_link
+    - When URL entities are extracted
+    - Then the URL is read correctly from the text_link offset
+    - And a caption_entities link is also extracted
+  - id: CL-ING-004
+    scenario: SSRF redirect to a private address is blocked
+    steps:
+    - Given an allowlisted HTTPS host that redirects to a private address
+    - When the enrichment adapter fetches it
+    - Then the redirect is rejected
+    - And no request is made to the private address
+  - id: CL-ING-005
+    scenario: Over-quota message is not published
+    steps:
+    - Given an Author who already has the maximum active Publications
+    - When the Author posts another valid link
+    - Then no new Publication is published
+    - And the source message is not deleted
+  open_questions:
+  - The default metadata strategy per domain (Open Graph and JSON-LD coverage) is not fixed.
+  - Text-only vacancies without a URL are out of MVP scope; the boundary needs explicit confirmation.

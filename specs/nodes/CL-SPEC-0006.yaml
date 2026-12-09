@@ -1,0 +1,110 @@
+id: CL-SPEC-0006
+title: 'ChatLens — Catalog, Listing and Visibility'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0003
+- CL-SPEC-0004
+- CL-SPEC-0007
+source_refs:
+- PRD.md
+- ADR.md
+ontology_refs:
+- Listing
+- Publication
+- Visibility
+- SourceStatus
+- Entity
+- Template
+- Favorite
+- Member
+- Administrator
+- Author
+acceptance:
+- Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible active Publication.
+- Expired Listings, and Listings whose SourceStatus is unavailable, are excluded from the catalog.
+- Unknown Entity fields render as null or blank, never as 0 or false.
+- Both product_v1 and vacancy_v1 render correctly in browser tests.
+- No cross-Board data appears in any listing, filter or favorite response.
+- Manual hide affects the selected Publication only and is not cleared by a rebuild or TTL recalculation.
+acceptance_evidence:
+- criterion: 'Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible active Publication.'
+  evidence: >-
+    tests/storage.test.ts `collapses duplicate URLs into one catalog listing`
+    returns one listing whose messageId is the newest occurrence.
+- criterion: 'Expired Listings, and Listings whose SourceStatus is unavailable, are excluded from the catalog.'
+  evidence: >-
+    tests/domain.lifecycle.test.ts `hides unavailable and expired records from the
+    catalog` covers active+available versus unavailable and expired via
+    isCatalogVisible; the catalog SQL also filters source_status <> 'unavailable'
+    and expires_at > now.
+- criterion: 'Unknown Entity fields render as null or blank, never as 0 or false.'
+  evidence: >-
+    tests/domain.templates.test.ts verifies unknown product and vacancy fields are
+    null and wrong-typed values are null, never 0 or false.
+- criterion: 'No cross-Board data appears in any listing, filter or favorite response.'
+  evidence: >-
+    tests/storage.test.ts `keeps tenant data isolated` and `keeps favorites within
+    one board` show board-scoped listings and favorites.
+specification:
+  objective: >-
+    Present Publications as a Board-scoped catalog of Listings with correct
+    visibility, filtering, moderation and personal collections, without leaking
+    identity or mixing Boards.
+  scope:
+    in:
+    - Listings for the product and vacancy Templates with cards, categories, search, typed filters, date sort and source link.
+    - Stable keyset pagination by source_date and id, with limit at most 100.
+    - Typed filter validation against the Template.
+    - Canonical-URL deduplication within a Board that selects the newest visible active occurrence.
+    - Visibility rule: only active, not expired and SourceStatus not unavailable Listings appear.
+    - Favorites, mine, and administrator controls for hide, approve and block; an Author can hide their own Listing.
+    - Anonymity by default; no Telegram ID, name or message link in catalog output.
+    out:
+    - Ingestion, enrichment fetching, billing and notification delivery.
+  behavior:
+  - A Listing aggregates one or more Publications and carries the Entity of the selected occurrence.
+  - A manual hide affects the selected Publication; a Board-wide URL ban is deferred.
+  - An unavailable source is shown as a separate state rather than silently treated as deleted.
+  - Quota, TTL and moderation transitions are independent of source freshness.
+  constraints:
+  - Every query is scoped to one Board, including favorites and personal listings.
+  - Unknown Entity values are preserved as null; currencies are not merged in numeric filters.
+  - The source site and the chat may still reveal the Author; anonymity covers catalog output only.
+  bdd_scenarios:
+  - id: CL-CAT-001
+    scenario: Duplicate URL occurrences become one Listing
+    steps:
+    - Given two messages in one Board that contain the same CanonicalURL
+    - When the catalog is queried
+    - Then one Listing is shown
+    - And it represents the newest visible active Publication
+  - id: CL-CAT-002
+    scenario: Expired and unavailable records are excluded
+    steps:
+    - Given a Listing whose TTL has expired
+    - And another Listing whose SourceStatus is unavailable
+    - When the catalog is queried
+    - Then neither Listing is returned
+  - id: CL-CAT-003
+    scenario: Unknown Entity values render as null
+    steps:
+    - Given a Listing with unavailable price or salary metadata
+    - When the card is rendered
+    - Then the missing value is shown as null or blank
+    - And it is not shown as zero or false
+  - id: CL-CAT-004
+    scenario: Favorites stay within one Board
+    steps:
+    - Given a Member who has favorites in one Board
+    - When the Member queries favorites for another Board
+    - Then no favorite from the first Board appears
+  open_questions:
+  - The exact filter field set per Template is not fixed.
+  - The pagination cursor encoding and the sort tie-break beyond (source_date, id) are not specified.

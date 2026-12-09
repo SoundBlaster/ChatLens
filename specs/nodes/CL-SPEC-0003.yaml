@@ -1,0 +1,95 @@
+id: CL-SPEC-0003
+title: 'ChatLens — Access, Identity and Tenant Isolation'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0006
+source_refs:
+- PRD.md
+- ADR.md
+ontology_refs:
+- Administrator
+- Member
+- Board
+acceptance:
+- Forged, tampered and stale initData are rejected.
+- An outsider cannot read a members-only Board or reach its data.
+- A revoked administrator loses protected operations after chat_member invalidation.
+- A request for a Board the caller cannot access returns an error that does not reveal whether the Board exists.
+- No public endpoint returns Telegram identity, author_key or message links.
+acceptance_evidence:
+- criterion: 'Forged, tampered and stale initData are rejected.'
+  evidence: >-
+    tests/domain.auth.test.ts verifies valid initData and rejects forged,
+    tampered and stale (>300s) input using the official HMAC; 5 tests passing.
+- criterion: 'An outsider cannot read a members-only Board or reach its data.'
+  evidence: >-
+    tests/api.test.ts `rejects a members-only catalog without a member identity`
+    returns 401. This checks the identity gate; Telegram getChatMember is not
+    exercised locally (BLOCKERS B2).
+- criterion: 'No public endpoint returns Telegram identity, author_key or message links.'
+  evidence: >-
+    tests/api.test.ts `ingests a webhook and lists it without leaking identity`
+    asserts catalog items expose no authorKey, messageId or chatId.
+specification:
+  objective: >-
+    Establish who may act on a Board, how Telegram identity is verified, and how
+    tenant isolation and privacy are enforced server-side.
+  scope:
+    in:
+    - initData validation with the official HMAC and constant-time comparison; reject auth_date older than 300 seconds.
+    - Exchange of valid initData for a short-lived server session.
+    - getChatMember checks for protected operations, failing closed on errors.
+    - Read cache of at most 60 seconds; no cache for administrator writes.
+    - Invalidation on chat_member updates and verification of bot administrator status.
+    - Board-scoped isolation for every read and write, including favorites and subscriptions.
+    - Consistent error envelope that does not leak another Board's existence.
+    - Rate limiting for auth, import and external fetch; CSRF protection for cookie sessions; HTTPS only.
+    out:
+    - Message ingestion, catalog query semantics, billing and notification.
+  behavior:
+  - A deep link startapp value is a locator, not a credential.
+  - Client-supplied chat_id, role and initDataUnsafe are never trusted.
+  - Private operational data, including subscription user IDs and author_key, is never exposed through public endpoints.
+  - Membership is rechecked for access, not only at session creation.
+  constraints:
+  - Reject a missing or malformed Authorization/session with 401; deny insufficient role with 403; use 404 for unknown resources.
+  - Membership failures fail closed: an unavailable membership check denies the operation.
+  bdd_scenarios:
+  - id: CL-AUTH-001
+    scenario: Forged initData is rejected
+    steps:
+    - Given initData whose hash does not match the bot token
+    - When the client exchanges it for a session
+    - Then the request is rejected
+    - And no session is issued
+  - id: CL-AUTH-002
+    scenario: Stale initData is rejected
+    steps:
+    - Given valid initData with auth_date older than 300 seconds
+    - When the client exchanges it for a session
+    - Then the request is rejected
+  - id: CL-AUTH-003
+    scenario: Outsider cannot reach a members-only Board
+    steps:
+    - Given a user who is not a member of the Community
+    - When the user requests a members-only Board
+    - Then access is denied
+    - And the response does not reveal whether the Board exists
+  - id: CL-AUTH-004
+    scenario: Revoked administrator loses write access
+    steps:
+    - Given an Administrator whose admin rights were revoked in the Community
+    - When a chat_member update is processed
+    - And the user attempts a configuration change
+    - Then the protected write is denied
+  open_questions:
+  - Session lifetime and transport (cookie versus bearer) are not fixed by the ADR beyond "short-lived session".
+  - Membership cache invalidation relies on chat_member updates that may be delayed or lost; the acceptable staleness window needs a decision.

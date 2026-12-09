@@ -1,0 +1,77 @@
+id: CL-SPEC-0008
+title: 'ChatLens — Billing and Entitlement'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0002
+source_refs:
+- PRD.md
+- ADR.md
+ontology_refs:
+- Payment
+- Entitlement
+- Board
+acceptance:
+- A wrong amount or payer never activates Entitlement.
+- A replayed successful_payment does not extend the paid period twice.
+- An expired Entitlement makes the Board read-only for the Administrator and closed to Members.
+- Refund and cancellation are reflected in Entitlement through a documented reconciliation path.
+- A cloud Board cannot be activated by a client-side invoice result.
+- A self-hosted instance exposes no billing routes.
+specification:
+  objective: >-
+    Activate cloud access only from verified Telegram Stars payments, keep
+    Entitlement consistent, and keep billing absent from self-hosted deployments.
+  scope:
+    in:
+    - Server-generated Stars XTR invoice payload bound to Board, payer and expected price.
+    - pre_checkout_query validation within the Telegram deadline.
+    - successful_payment field verification and uniqueness on telegram_payment_charge_id.
+    - One-time 30-day Entitlement for the MVP; activation only after a verified Payment.
+    - Expiry transitions to read-only for the Administrator and closed for Members; data is retained 30 days.
+    - Refund and cancellation reconciliation documented.
+    - Self-hosted configuration that disables billing routes server-side.
+    out:
+    - Recurring Stars subscriptions in the MVP.
+    - Activation from any client-supplied invoice result.
+  behavior:
+  - Payment is bound to Board, payer and expected price; a mismatch is rejected.
+  - Entitlement is derived state from verified Payments, never from UI state.
+  constraints:
+  - Price is configuration, not a product decision.
+  - No production credentials or live payments in tests.
+  bdd_scenarios:
+  - id: CL-BILL-001
+    scenario: Wrong amount or payer does not activate
+    steps:
+    - Given a successful_payment with a wrong amount or payer
+    - When it is processed
+    - Then no Entitlement is activated
+  - id: CL-BILL-002
+    scenario: Replayed payment does not extend twice
+    steps:
+    - Given a verified Payment with a known charge id
+    - When the same successful_payment is delivered again
+    - Then the Entitlement period is not extended twice
+  - id: CL-BILL-003
+    scenario: Expired Entitlement closes the Board
+    steps:
+    - Given a Board whose Entitlement has expired
+    - When the Administrator and a Member access it
+    - Then the Board is read-only for the Administrator
+    - And closed to Members with data retained for 30 days
+  - id: CL-BILL-004
+    scenario: Self-hosted mode exposes no billing routes
+    steps:
+    - Given a self-hosted server configuration
+    - When a client requests a billing invoice
+    - Then the route is not available
+  open_questions:
+  - Recurring subscriptions are deferred until real integration testing.
+  - The exact refund and cancellation mechanics with Telegram need operator confirmation.

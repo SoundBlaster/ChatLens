@@ -1,0 +1,298 @@
+id: CL-SPEC-0001
+title: ChatLens — Product Intent and Domain Ontology
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: specified
+maturity: 0.6
+depends_on: []
+refines: []
+relates_to: []
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+inputs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+outputs:
+- specs/nodes/*.yaml
+acceptance:
+- Each capability spec refines this node and names the ontology concepts it relies on.
+- The ontology keeps Community, Board, SourceEvent, Publication and Listing as distinct concepts with explicit relations.
+- The non-goals, security boundaries and release acceptance from PRD.md and ADR.md are stated without prescribing storage, UI or deployment implementation.
+- Known limits that cannot be removed by implementation are recorded rather than promised away.
+acceptance_evidence:
+- criterion: 'Each capability spec refines this node and names the ontology concepts it relies on.'
+  evidence: >-
+    Local SpecSpace file-provider `/api/spec-graph` reports 8 refines edges from
+    CL-SPEC-0002..0009 into CL-SPEC-0001; every capability node loads with
+    `refines: [CL-SPEC-0001]` and an `ontology_refs` list.
+- criterion: 'The ontology keeps Community, Board, SourceEvent, Publication and Listing as distinct concepts with explicit relations.'
+  evidence: >-
+    specification.ontology.concepts defines Community, Board, SourceEvent,
+    Publication and Listing as separate entries; specification.ontology.relations
+    and .distinctions encode projects_to, aggregates and the
+    Publication-versus-Listing distinction.
+- criterion: 'The non-goals, security boundaries and release acceptance from PRD.md and ADR.md are stated without prescribing storage, UI or deployment implementation.'
+  evidence: >-
+    specification.scope.out and specification.invariants (INV-AUTH, INV-FETCH,
+    INV-PRIVACY, INV-ISOLATION) state the non-goals and security boundaries, and
+    specification.acceptance_flow states the release flow; content inspection of
+    specs/nodes/CL-SPEC-0001.yaml.
+- criterion: 'Known limits that cannot be removed by implementation are recorded rather than promised away.'
+  evidence: >-
+    specification.known_limits records Bot API history/deletion limits,
+    sendMessage exactly-once ambiguity, external source availability and payment
+    reconciliation.
+specification:
+  objective: >-
+    Turn an existing Telegram community into a structured catalog without asking
+    people to republish content or register separately. The chat remains the
+    publishing interface; the catalog is a derived projection with search,
+    filters, favorites and subscriptions. One engine serves the product and
+    vacancy templates.
+  product_statement: >-
+    Telegram is an event source, not a database. ChatLens stores permitted
+    fragments and a minimal derived projection. Backfill and live ingestion use
+    the same pipeline. Cloud and self-hosted run the same code with different
+    server configuration.
+  scope:
+    in:
+    - Board onboarding and versioned configuration by a verified Community administrator (FR-01, FR-02).
+    - Live ingestion and history backfill through one publication pipeline (FR-03, FR-04).
+    - Catalog, search, filters, pagination, favorites and personal listings (FR-05, FR-14).
+    - Quotas, TTL, anonymity, subscriptions, moderation and freshness (FR-06..FR-10).
+    - Cloud billing via Telegram Stars and a self-hosted Compose mode (FR-11, FR-12).
+    - Versioned export and import (FR-13).
+    out:
+    - Native deals, applications, resumes, chat, blockchain, federation or an arbitrary UI generator.
+    - Server-side MTProto authentication, CAPTCHA or access bypass, or arbitrary URL scraping.
+    - LLM extraction as a required MVP dependency.
+  ontology:
+    concepts:
+    - name: Community
+      definition: >-
+        A Telegram group, channel, or a topic inside one, whose messages are the
+        publishing interface. ChatLens does not own or mirror its content.
+    - name: Board
+      definition: >-
+        A configured catalog projected from exactly one Community chat and
+        optional topic. It is the tenant and isolation boundary and owns versioned
+        configuration, a secret and billing state.
+    - name: BoardConfig
+      definition: >-
+        An immutable, versioned declaration of a Board's template, allowed
+        domains, TTL, per-author quota, access mode, moderation and anonymity.
+    - name: Template
+      definition: >-
+        A built-in versioned definition of fields, filters and card layout for one
+        vertical. The MVP ships product_v1 and vacancy_v1. Config carries no
+        executable code.
+    - name: Administrator
+      definition: >-
+        A contextual role: a Telegram user whose current admin status in the
+        Community is verified by the server. The role is not the same as the user's
+        identity and is rechecked for protected operations.
+    - name: Member
+      definition: >-
+        A contextual role: a user allowed to view a Board under its access mode.
+        A member of the Community is not automatically a Board member of another Board.
+    - name: Author
+      definition: >-
+        The Telegram user who posted a source message. ChatLens represents an Author
+        only as author_key = HMAC-SHA256(board_secret, telegram_user_id) and never
+        returns it publicly. The Author may be unknown.
+    - name: SourceEvent
+      definition: >-
+        A durable minimal record of one received Telegram update, unique per
+        bot_instance and update_id. It is not the message and never stores full chat text.
+    - name: Publication
+      definition: >-
+        One canonical URL occurrence from one source message of a Board. It is the
+        provenance occurrence, not the catalog card.
+    - name: CanonicalURL
+      definition: >-
+        A normalized HTTPS URL: lowercase host, fragment removed, only known
+        tracking parameters stripped, semantic query preserved, exact or explicitly
+        allowed subdomain, no credentials or nonstandard port.
+    - name: Entity
+      definition: >-
+        Template-typed metadata extracted from permitted sources. An unknown value
+        is null, never 0 or false.
+    - name: Listing
+      definition: >-
+        The catalog card for one CanonicalURL within a Board. It aggregates one or
+        more Publications and carries a lifecycle and extracted Entity.
+    - name: Visibility
+      definition: >-
+        The lifecycle state of a Publication or Listing: pending, active, hidden,
+        rejected or expired.
+    - name: SourceStatus
+      definition: >-
+        The freshness of the linked source: unknown, available or unavailable.
+    - name: Quota
+      definition: >-
+        A per-author cap on active and pending nonexpired Publications for a Board.
+    - name: TTL
+      definition: >-
+        The Listing lifetime computed from the original source date, not from import
+        time.
+    - name: Subscription
+      definition: >-
+        A Member's saved typed filter over a Board used for notifications.
+    - name: Notification
+      definition: >-
+        A bot delivery of a Listing to a subscribed Member.
+    - name: Favorite
+      definition: >-
+        A Member's saved Listing within a Board.
+    - name: Payment
+      definition: >-
+        A verified Telegram Stars charge bound to a Board, payer and expected price.
+    - name: Entitlement
+      definition: >-
+        The paid access period derived only from a verified Payment.
+    - name: BlocklistEntry
+      definition: >-
+        A Board's block of an Author.
+    - name: ExportBundle
+      definition: >-
+        A versioned portable snapshot of Board settings and records that excludes
+        sessions, secrets and payment data.
+    - name: Job
+      definition: >-
+        A durable asynchronous work item leased from the PostgreSQL queue with
+        attempt and lease metadata.
+    relations:
+    - subject: Community
+      predicate: projects_to
+      object: Board
+    - subject: Board
+      predicate: has_config
+      object: BoardConfig
+    - subject: Board
+      predicate: contains
+      object: Publication
+    - subject: Publication
+      predicate: locates
+      object: CanonicalURL
+    - subject: Publication
+      predicate: authored_by
+      object: Author
+    - subject: Listing
+      predicate: aggregates
+      object: Publication
+    - subject: Listing
+      predicate: has_visibility
+      object: Visibility
+    - subject: Listing
+      predicate: has_source_status
+      object: SourceStatus
+    - subject: Administrator
+      predicate: configures
+      object: Board
+    - subject: Member
+      predicate: views
+      object: Board
+    - subject: Member
+      predicate: owns
+      object: Subscription
+    - subject: Member
+      predicate: owns
+      object: Favorite
+    - subject: Subscription
+      predicate: selects
+      object: Listing
+    - subject: Notification
+      predicate: delivers
+      object: Listing
+    - subject: Payment
+      predicate: entitles
+      object: Board
+    - subject: BlocklistEntry
+      predicate: blocks
+      object: Author
+    - subject: SourceEvent
+      predicate: yields
+      object: Publication
+    distinctions:
+    - >-
+      Publication is not Listing. Distinct source messages that carry the same URL
+      are separate Publications but one Listing per CanonicalURL within a Board. The
+      catalog shows the newest visible active occurrence; provenance occurrences
+      remain separate and hidden.
+    - >-
+      Visibility is not SourceStatus. Lifecycle and source freshness are orthogonal:
+      an unavailable source is never auto-hidden, and an expired or manually hidden
+      record is never auto-reactivated.
+    - >-
+      Author, Administrator and Member are contextual roles, not identities. A user
+      can hold different roles in different Communities and Boards.
+    - >-
+      SourceEvent is not the Telegram message. Only a bounded event and permitted
+      fragments are retained; full chat text is never stored.
+    - >-
+      UI controls, screens, buttons and storage mechanisms are not domain concepts;
+      they are recorded in capability specs as behavior or implementation detail.
+  invariants:
+  - id: INV-ISOLATION
+    statement: Every read and write is scoped to one Board; no response reveals another Board's existence or data.
+  - id: INV-PRIVACY
+    statement: Public output never contains Telegram ID, name or message link; author_key is never public; full chat text is never stored.
+  - id: INV-AUTH
+    statement: initData is verified with the official HMAC and constant-time comparison; auth_date older than 300s is rejected; membership checks fail closed; client chat_id and role are never trusted.
+  - id: INV-FETCH
+    statement: External fetching uses an HTTPS allowlist, validates every redirect and DNS answer, rejects private, loopback, link-local and reserved ranges, and caps redirects, time and response size.
+  - id: INV-IDEMPOTENCY
+    statement: A repeated update, payment or import does not duplicate a record or apply an effect twice.
+  - id: INV-FRESHNESS
+    statement: A network failure is not a deletion; 404/410 may mark unavailable, while 403/429/timeout stay unknown.
+  - id: INV-PORTABILITY
+    statement: An ExportBundle never contains sessions, secrets or payment data.
+  decisions:
+  - id: D1
+    statement: Modular monolith on PostgreSQL with strict TypeScript, Fastify, React/Vite and Docker Compose.
+    rationale: One codebase for cloud and self-hosted; no microservices, Redis, Kubernetes or blockchain in the MVP.
+  - id: D2
+    statement: Telegram is the event source; the catalog is a derived projection, not a chat mirror.
+    rationale: Privacy and bounded storage; backfill and live ingestion share one pipeline.
+  - id: D3
+    statement: The queue lives in PostgreSQL using leases and SKIP LOCKED.
+    rationale: Durable, crash-safe jobs without extra infrastructure.
+  - id: D4
+    statement: Author attribution is an HMAC author_key, not a stored public identity.
+    rationale: Preserve quota and moderation by Author without exposing identity.
+  known_limits:
+  - The Telegram Bot API cannot read arbitrary history or reliably deliver group message deletion events.
+  - Updates can be lost during long outages; gaps are reported instead of claiming complete synchronization.
+  - Telegram sendMessage has no end-to-end exactly-once guarantee; a retry after a crash can duplicate a Notification.
+  - External site availability is not guaranteed; CAPTCHA, authorization and access limits are never bypassed.
+  - Payment refunds and cancellations require operational reconciliation.
+  bdd_scenarios:
+  - id: CL-RELEASE-001
+    scenario: End-to-end MVP flow
+    steps:
+    - Given a verified Administrator of a Community
+    - When the Administrator creates a Board and imports a fixture
+    - And a live SourceEvent is accepted
+    - Then a Member finds the Listing and receives a Notification
+    - And an outsider cannot open the Board
+    - When TTL expires the Listing is no longer visible
+    - And an ExportBundle contains settings and records
+  - id: CL-RELEASE-002
+    scenario: Isolation and identity boundaries hold across Boards
+    steps:
+    - Given two Boards derived from different Communities
+    - When a Member of one Board queries listings and favorites
+    - Then no record from the other Board is returned
+    - And no response reveals a Telegram identity author_key or message link
+  acceptance_flow:
+  - Create a Board as a verified Administrator.
+  - Import a fixture through backfill.
+  - Accept a live SourceEvent.
+  - Open the catalog as a Member and reject an outsider.
+  - Find a Listing and receive a Notification.
+  - Let TTL expire and confirm the Listing is no longer visible.
+  - Export a versioned ExportBundle.

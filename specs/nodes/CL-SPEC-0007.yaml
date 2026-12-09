@@ -1,0 +1,78 @@
+id: CL-SPEC-0007
+title: 'ChatLens — Subscriptions and Notifications'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0006
+source_refs:
+- PRD.md
+- ADR.md
+ontology_refs:
+- Subscription
+- Notification
+- Listing
+- Member
+- Job
+acceptance:
+- A revoked member stops receiving Notifications.
+- A repeated event does not produce a duplicate Notification.
+- History import produces no Notification.
+- Notifications occur only for the first active visibility of a live Listing.
+- Delivery retry ambiguity is documented and observable.
+specification:
+  objective: >-
+    Let a Member save a typed filter and, after explicit opt-in, receive bot
+    Notifications for new matching active Listings, with membership and
+    subscription rechecked before each delivery.
+  scope:
+    in:
+    - Saved typed filters per Member and Board.
+    - Explicit bot opt-in before any delivery.
+    - Outbox and queue delivery with logical deduplication keyed by Listing and subscription.
+    - Membership and subscription recheck immediately before sending.
+    - No Notification for backfill, rebuild or history import.
+    - Documented sendMessage retry ambiguity: no end-to-end exactly-once guarantee.
+    out:
+    - In-app chat, billing and moderation.
+  behavior:
+  - A Notification is tied to a Listing that is visible under the current Visibility and SourceStatus rules.
+  - Opt-in is per Member; saving a filter alone does not authorize delivery.
+  constraints:
+  - Delivery is attempted only while the Member still has access to the Board.
+  - A crash between send and state write can duplicate a Notification; the system records delivery state and documents the gap.
+  bdd_scenarios:
+  - id: CL-SUB-001
+    scenario: Notification only after opt-in
+    steps:
+    - Given a Member with a saved filter but no bot opt-in
+    - When a new matching Listing becomes active
+    - Then no Notification is sent
+    - When the Member opts in and another Listing matches
+    - Then a Notification is sent
+  - id: CL-SUB-002
+    scenario: History import sends no Notification
+    steps:
+    - Given a filter that matches a record being imported from history
+    - When the backfill completes
+    - Then no Notification is sent
+  - id: CL-SUB-003
+    scenario: Revoked member stops receiving Notifications
+    steps:
+    - Given an opted-in Member who loses Community membership
+    - When a matching Listing becomes active
+    - Then delivery is skipped after the membership recheck
+  - id: CL-SUB-004
+    scenario: Repeated event does not duplicate delivery
+    steps:
+    - Given a Listing that already produced a Notification
+    - When the same event is processed again
+    - Then the Notification is deduplicated
+  open_questions:
+  - Filter types and matching semantics for both Templates are not fixed.
+  - Delivery throttling and quiet-hours behavior are not specified.

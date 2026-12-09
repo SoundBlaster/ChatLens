@@ -1,0 +1,381 @@
+import { randomBytes } from "node:crypto";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { InitDataError, verifyInitData } from "../domain/auth.js";
+import { authorKey } from "../domain/author.js";
+import { ConfigError, validateConfig } from "../domain/config.js";
+import { normalizeEntity } from "../domain/templates.js";
+import type {
+  Board,
+  ImportRecord,
+  SourceStatus,
+  TelegramUpdate,
+  Visibility,
+} from "../domain/types.js";
+import { handleWebhook } from "../ingestion/webhook.js";
+import { importRecords } from "../services/import.js";
+import type {
+  CatalogCursor,
+  ImportedPublication,
+  Listing,
+  Repository,
+} from "../storage/repository.js";
+
+export interface AppOptions {
+  repo: Repository;
+  webhookSecret: string;
+  botToken?: string;
+  now?: () => Date;
+  logger?: boolean;
+}
+
+function fail(
+  reply: FastifyReply,
+  status: number,
+  code: string,
+  message: string,
+): FastifyReply {
+  return reply.code(status).send({ error: { code, message } });
+}
+
+function header(request: FastifyRequest, name: string): string | null {
+  const value = request.headers[name.toLowerCase()];
+  if (Array.isArray(value)) return value[0] ?? null;
+  return typeof value === "string" ? value : null;
+}
+
+function encodeCursor(cursor: CatalogCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string): CatalogCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof (parsed as CatalogCursor).sourceDate === "string" &&
+      typeof (parsed as CatalogCursor).id === "string"
+    ) {
+      return parsed as CatalogCursor;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function publicListing(listing: Listing): Record<string, unknown> {
+  return {
+    id: listing.id,
+    canonicalUrl: listing.canonicalUrl,
+    sourceDate: listing.sourceDate,
+    expiresAt: listing.expiresAt,
+    visibility: listing.visibility,
+    sourceStatus: listing.sourceStatus,
+    entity: listing.entity,
+  };
+}
+
+const VISIBILITY_VALUES = new Set(["pending", "active", "hidden", "rejected", "expired"]);
+const SOURCE_STATUS_VALUES = new Set(["unknown", "available", "unavailable"]);
+
+function parseBundlePublications(
+  raw: unknown,
+  board: Board,
+): { records: ImportedPublication[]; skipped: number } {
+  if (!Array.isArray(raw)) return { records: [], skipped: 0 };
+  const records: ImportedPublication[] = [];
+  let skipped = 0;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") {
+      skipped += 1;
+      continue;
+    }
+    const value = item as Record<string, unknown>;
+    if (
+      typeof value["canonical_url"] !== "string" ||
+      typeof value["source_date"] !== "string" ||
+      !VISIBILITY_VALUES.has(String(value["visibility"])) ||
+      !SOURCE_STATUS_VALUES.has(String(value["source_status"]))
+    ) {
+      skipped += 1;
+      continue;
+    }
+    records.push({
+      canonicalUrl: value["canonical_url"],
+      sourceDate: value["source_date"],
+      visibility: value["visibility"] as Visibility,
+      sourceStatus: value["source_status"] as SourceStatus,
+      entity: normalizeEntity(board.config.entity_schema, value["entity"]),
+      authorKey: typeof value["author_key"] === "string" ? value["author_key"] : null,
+    });
+  }
+  return { records, skipped };
+}
+
+function isMember(request: FastifyRequest, board: Board): boolean {
+  if (board.config.access === "public") return true;
+  return header(request, "x-telegram-user-id") !== null;
+}
+
+export function buildApp(options: AppOptions): FastifyInstance {
+  const now = options.now ?? ((): Date => new Date());
+  const app = Fastify({ logger: options.logger ?? false });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ConfigError) {
+      return fail(reply, 422, "invalid_config", error.message);
+    }
+    request.log.error(error);
+    return fail(reply, 500, "internal", "Internal error");
+  });
+
+  app.get("/health/live", async () => ({ status: "ok" }));
+
+  app.get("/health/ready", async () => ({
+    status: "ok",
+    database: "ok",
+    engine: options.repo.kind,
+  }));
+
+  app.post("/v1/auth/telegram", async (request, reply) => {
+    if (!options.botToken) {
+      return fail(reply, 503, "unavailable", "Telegram bot token is not configured");
+    }
+    const body = request.body as { initData?: unknown } | undefined;
+    if (typeof body?.initData !== "string") {
+      return fail(reply, 422, "invalid_input", "initData is required");
+    }
+    try {
+      const result = verifyInitData(body.initData, options.botToken, now());
+      return { userId: result.user?.id ?? null, authDate: result.authDate.toISOString() };
+    } catch (error) {
+      if (error instanceof InitDataError) {
+        return fail(reply, 401, "unauthorized", error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.post("/v1/boards", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const body = request.body as { config?: unknown } | undefined;
+    const config = validateConfig(body?.config);
+    const board = await options.repo.createBoard({
+      config,
+      secret: randomBytes(24).toString("hex"),
+      now: now().toISOString(),
+    });
+    return reply.code(201).send({ boardId: board.id, version: board.configVersion });
+  });
+
+  app.get("/v1/boards/:id", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    return {
+      id: board.id,
+      name: board.config.name,
+      access: board.config.access,
+      entity_schema: board.config.entity_schema,
+      allowed_domains: board.config.allowed_domains,
+      publication: board.config.publication,
+      version: board.configVersion,
+    };
+  });
+
+  app.patch("/v1/boards/:id", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const boardId = (request.params as { id: string }).id;
+    const body = request.body as { expectedVersion?: unknown; config?: unknown } | undefined;
+    if (typeof body?.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
+      return fail(reply, 422, "invalid_input", "expectedVersion is required");
+    }
+    const config = validateConfig(body?.config);
+    const result = await options.repo.updateBoardConfig(
+      boardId,
+      body.expectedVersion,
+      config,
+      now().toISOString(),
+    );
+    if (result === null) return fail(reply, 404, "not_found", "Board not found");
+    if (result === "conflict") {
+      return fail(reply, 409, "conflict", "Configuration version conflict");
+    }
+    return reply.code(200).send({ version: result.version });
+  });
+
+  app.post("/v1/telegram/webhook/:instance", async (request, reply) => {
+    const secret = header(request, "x-telegram-bot-api-secret-token");
+    if (secret !== options.webhookSecret) {
+      return fail(reply, 401, "unauthorized", "Invalid webhook secret");
+    }
+    const update = request.body as TelegramUpdate | undefined;
+    if (!update || typeof update.update_id !== "number") {
+      return fail(reply, 422, "invalid_update", "update_id is required");
+    }
+    const instance = (request.params as { instance: string }).instance;
+    const outcome = await handleWebhook(options.repo, instance, update, now());
+    return reply.code(200).send({ ok: true, duplicate: outcome.duplicate, result: outcome.result });
+  });
+
+  app.post("/v1/boards/:id/import", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const body = request.body as { records?: unknown } | undefined;
+    if (!Array.isArray(body?.records) || body.records.length > 500) {
+      return fail(reply, 422, "invalid_input", "records must be an array of at most 500 items");
+    }
+    const counters = await importRecords(options.repo, board, body.records as ImportRecord[], now());
+    return reply.code(200).send(counters);
+  });
+
+  app.get("/v1/boards/:id/export", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const publications = await options.repo.listAllPublications(board.id);
+    return {
+      bundle_schema_version: 1,
+      exported_at: now().toISOString(),
+      board: {
+        id: board.id,
+        config_version: board.configVersion,
+        config: board.config,
+      },
+      publications: publications.map((publication) => ({
+        id: publication.id,
+        canonical_url: publication.canonicalUrl,
+        source_date: publication.sourceDate,
+        expires_at: publication.expiresAt,
+        visibility: publication.visibility,
+        source_status: publication.sourceStatus,
+        entity: publication.entity,
+        author_key: publication.authorKey,
+      })),
+    };
+  });
+
+  app.post("/v1/boards/:id/import-bundle", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const bundle = request.body as Record<string, unknown> | undefined;
+    if (!bundle || bundle["bundle_schema_version"] !== 1) {
+      return fail(reply, 422, "invalid_bundle", "bundle_schema_version 1 is required");
+    }
+    const parsed = parseBundlePublications(bundle["publications"], board);
+    const result = await options.repo.importPublications(board, parsed.records, now());
+    return reply.code(200).send({
+      imported: result.imported,
+      skipped: result.skipped + parsed.skipped,
+    });
+  });
+
+  app.get("/v1/boards/:id/listings", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!isMember(request, board)) {
+      return fail(reply, 401, "unauthorized", "Membership is required");
+    }
+    const query = request.query as { q?: string; limit?: string; cursor?: string };
+    let cursor: CatalogCursor | null = null;
+    if (query.cursor) {
+      cursor = decodeCursor(query.cursor);
+      if (!cursor) return fail(reply, 422, "invalid_cursor", "Invalid cursor");
+    }
+    const limit = query.limit ? Number(query.limit) : 20;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return fail(reply, 422, "invalid_limit", "limit must be between 1 and 100");
+    }
+    const result = await options.repo.listCatalog({
+      boardId: board.id,
+      now: now(),
+      limit,
+      cursor,
+      ...(query.q ? { q: query.q } : {}),
+    });
+    return {
+      items: result.items.map(publicListing),
+      nextCursor: result.nextCursor ? encodeCursor(result.nextCursor) : null,
+    };
+  });
+
+  app.get("/v1/boards/:id/mine", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = header(request, "x-telegram-user-id");
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const items = await options.repo.listMine(board.id, authorKey(board.secret, userId), now());
+    return { items: items.map(publicListing) };
+  });
+
+  app.get("/v1/boards/:id/favorites", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = header(request, "x-telegram-user-id");
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const items = await options.repo.listFavorites(board.id, userId, now());
+    return { items: items.map(publicListing) };
+  });
+
+  app.put("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = header(request, "x-telegram-user-id");
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const { listingId } = request.params as { listingId: string };
+    const ok = await options.repo.addFavorite(board.id, userId, listingId);
+    if (!ok) return fail(reply, 404, "not_found", "Listing not found");
+    return reply.code(204).send();
+  });
+
+  app.delete("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const userId = header(request, "x-telegram-user-id");
+    if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    const { listingId } = request.params as { listingId: string };
+    await options.repo.removeFavorite(board.id, userId, listingId);
+    return reply.code(204).send();
+  });
+
+  app.post("/v1/boards/:id/listings/:listingId/hide", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const { listingId } = request.params as { listingId: string };
+    const publication = await options.repo.getPublication(board.id, listingId);
+    if (!publication) return fail(reply, 404, "not_found", "Listing not found");
+    const userId = header(request, "x-telegram-user-id");
+    const admin = header(request, "x-fake-admin") === "1";
+    const owned = userId !== null && publication.authorKey === authorKey(board.secret, userId);
+    if (!admin && !owned) return fail(reply, 403, "forbidden", "Only the author or an admin may hide it");
+    await options.repo.setVisibility(board.id, listingId, "hidden");
+    return { id: listingId, visibility: "hidden" };
+  });
+
+  app.post("/v1/boards/:id/listings/:listingId/approve", async (request, reply) => {
+    if (header(request, "x-fake-admin") !== "1") {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    const { listingId } = request.params as { listingId: string };
+    const publication = await options.repo.getPublication(board.id, listingId);
+    if (!publication) return fail(reply, 404, "not_found", "Listing not found");
+    await options.repo.setVisibility(board.id, listingId, "active");
+    return { id: listingId, visibility: "active" };
+  });
+
+  return app;
+}

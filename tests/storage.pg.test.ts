@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { authorKey } from "../src/domain/author.js";
+import type { Board, BoardConfig } from "../src/domain/types.js";
+import { normalizeEntity } from "../src/domain/templates.js";
+import { PgRepository } from "../src/storage/pg.js";
+import type { ImportedPublication, OccurrenceInput } from "../src/storage/repository.js";
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+const describePg = DATABASE_URL ? describe : describe.skip;
+const NOW = new Date("2026-06-01T12:00:00Z");
+
+let seq = 0;
+function nextId(): string {
+  seq += 1;
+  return `${process.pid}-${Date.now()}-${seq}`;
+}
+
+function config(): BoardConfig {
+  return {
+    schema_version: 1,
+    name: "PG Jobs",
+    source: { chat_id: `-9${nextId()}`, topic_id: null },
+    access: "members",
+    entity_schema: "vacancy_v1",
+    allowed_domains: ["example.com"],
+    publication: {
+      ttl_seconds: 3600,
+      max_active_per_author: 5,
+      moderation: "automatic",
+      anonymous: true,
+    },
+  };
+}
+
+function occurrence(board: Board, overrides: Partial<OccurrenceInput> = {}): OccurrenceInput {
+  return {
+    board,
+    chatId: board.chatId,
+    messageId: 1,
+    canonicalUrl: "https://example.com/item/1",
+    sourceDate: NOW.toISOString(),
+    authorKey: authorKey(board.secret, 42),
+    entity: normalizeEntity("vacancy_v1", { title: "Role" }),
+    now: NOW,
+    ...overrides,
+  };
+}
+
+describePg("PgRepository", () => {
+  let repo: PgRepository;
+
+  beforeAll(async () => {
+    repo = await PgRepository.create(DATABASE_URL as string);
+  });
+
+  afterAll(async () => {
+    await repo.close();
+  });
+
+  async function boardWith(overrides: Partial<BoardConfig["publication"]> = {}): Promise<Board> {
+    const cfg = config();
+    cfg.publication = { ...cfg.publication, ...overrides };
+    return repo.createBoard({ config: cfg, secret: `secret-${nextId()}`, now: NOW.toISOString() });
+  }
+
+  it("deduplicates source events and occurrences", async () => {
+    const board = await boardWith();
+    const instance = nextId();
+    const updateId = Math.floor(Math.random() * 1e9);
+    expect((await repo.recordEvent(instance, updateId, { a: 1 })).duplicate).toBe(false);
+    expect((await repo.recordEvent(instance, updateId, { a: 1 })).duplicate).toBe(true);
+
+    await repo.upsertOccurrence(occurrence(board));
+    const second = await repo.upsertOccurrence(occurrence(board));
+    expect(second.status).toBe("duplicate");
+    expect(await repo.listOccurrences(board.id, board.chatId, 1)).toHaveLength(1);
+  });
+
+  it("enforces quota and ignores expired records for quota", async () => {
+    const board = await boardWith({ max_active_per_author: 1 });
+    expect((await repo.upsertOccurrence(occurrence(board, { messageId: 1 }))).status).toBe(
+      "inserted",
+    );
+    expect(
+      (
+        await repo.upsertOccurrence(
+          occurrence(board, { messageId: 2, canonicalUrl: "https://example.com/item/2" }),
+        )
+      ).status,
+    ).toBe("quota");
+
+    const oldBoard = await boardWith({ max_active_per_author: 1 });
+    const old = new Date("2020-01-01T00:00:00Z").toISOString();
+    expect((await repo.upsertOccurrence(occurrence(oldBoard, { sourceDate: old }))).status).toBe(
+      "expired",
+    );
+    expect(
+      (
+        await repo.upsertOccurrence(
+          occurrence(oldBoard, { messageId: 2, canonicalUrl: "https://example.com/item/2" }),
+        )
+      ).status,
+    ).toBe("inserted");
+  });
+
+  it("isolates tenants and dedupes canonical URLs to the newest active occurrence", async () => {
+    const a = await boardWith();
+    const b = await boardWith();
+    const older = new Date("2026-06-01T11:30:00Z").toISOString();
+    const newer = new Date("2026-06-01T11:45:00Z").toISOString();
+    await repo.upsertOccurrence(occurrence(a, { messageId: 1, sourceDate: older }));
+    await repo.upsertOccurrence(occurrence(a, { messageId: 2, sourceDate: newer }));
+    await repo.upsertOccurrence(occurrence(b, { messageId: 3 }));
+
+    const aItems = await repo.listCatalog({ boardId: a.id, now: NOW, limit: 10 });
+    expect(aItems.items).toHaveLength(1);
+    expect(aItems.items[0]?.messageId).toBe(2);
+    const bItems = await repo.listCatalog({ boardId: b.id, now: NOW, limit: 10 });
+    expect(bItems.items).toHaveLength(1);
+    expect(bItems.items[0]?.messageId).toBe(3);
+  });
+
+  it("reconciles edits and keeps favorites board-scoped", async () => {
+    const board = await boardWith();
+    await repo.upsertOccurrence(occurrence(board));
+    await repo.upsertOccurrence(
+      occurrence(board, { canonicalUrl: "https://example.com/item/keep" }),
+    );
+    await repo.reconcileEdit(board.id, board.chatId, 1, ["https://example.com/item/keep"], NOW);
+    const rows = await repo.listOccurrences(board.id, board.chatId, 1);
+    expect(rows.find((row) => row.canonicalUrl.endsWith("/1"))?.visibility).toBe("hidden");
+    expect(rows.find((row) => row.canonicalUrl.endsWith("/keep"))?.visibility).toBe("active");
+
+    const publication = rows.find((row) => row.canonicalUrl.endsWith("/keep"))!;
+    await repo.addFavorite(board.id, "777", publication.id);
+    expect(await repo.listFavorites(board.id, "777", NOW)).toHaveLength(1);
+    const other = await boardWith();
+    expect(await repo.listFavorites(other.id, "777", NOW)).toHaveLength(0);
+  });
+
+  it("versions configuration and rejects stale versions", async () => {
+    const board = await boardWith();
+    const cfg = { ...board.config, name: "PG Jobs v2" };
+    expect(await repo.updateBoardConfig(board.id, 1, cfg, NOW.toISOString())).toEqual({
+      version: 2,
+    });
+    expect(await repo.updateBoardConfig(board.id, 1, cfg, NOW.toISOString())).toBe("conflict");
+  });
+
+  it("imports publications idempotently", async () => {
+    const board = await boardWith();
+    const records: ImportedPublication[] = [
+      {
+        canonicalUrl: "https://example.com/imported",
+        sourceDate: new Date(NOW.getTime() - 60_000).toISOString(),
+        visibility: "active",
+        sourceStatus: "unknown",
+        entity: normalizeEntity("vacancy_v1", { title: "Imported" }),
+        authorKey: null,
+      },
+    ];
+    expect(await repo.importPublications(board, records, NOW)).toEqual({
+      imported: 1,
+      skipped: 0,
+    });
+    expect(await repo.importPublications(board, records, NOW)).toEqual({
+      imported: 0,
+      skipped: 1,
+    });
+    expect(await repo.listAllPublications(board.id)).toHaveLength(1);
+  });
+});

@@ -1,0 +1,86 @@
+id: CL-SPEC-0009
+title: 'ChatLens — Portability and Operations'
+kind: spec
+created_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-08T00:00:00Z'
+status: outlined
+maturity: 0.4
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0006
+- CL-SPEC-0008
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- ExportBundle
+- BoardConfig
+- Listing
+- Publication
+acceptance:
+- A fresh Compose installation runs the complete PRD acceptance flow.
+- Export/import is versioned and excludes sessions, secrets and payment data.
+- A repeated import does not duplicate identical records.
+- A self-hosted deployment starts after token, HTTPS and secret configuration.
+- A real Telegram smoke test stays pending until operator credentials and approval exist.
+acceptance_evidence:
+- criterion: 'Export/import is versioned and excludes sessions, secrets and payment data.'
+  evidence: >-
+    tests/api.test.ts `exports a versioned bundle without secrets` asserts
+    bundle_schema_version 1 and that the board secret never appears in the
+    response; `imports an exported bundle idempotently into another board`
+    accepts that bundle via POST /v1/boards/:id/import-bundle. Session and
+    payment data are not part of the bundle shape.
+- criterion: 'A repeated import does not duplicate identical records.'
+  evidence: >-
+    tests/api.test.ts `imports an exported bundle idempotently into another
+    board` imports the same bundle twice: the second call reports imported 0 and
+    skipped 1.
+specification:
+  objective: >-
+    Provide a portable, versioned snapshot of Board settings and records,
+    operational backups and deployment guidance, and prove the MVP flow end to end.
+  scope:
+    in:
+    - Versioned ExportBundle of BoardConfig and records.
+    - Import into another instance without sessions, secrets or payment data.
+    - Backup and retention guidance and a self-hosted deployment guide.
+    - End-to-end test covering the PRD acceptance flow.
+    - Real Telegram smoke test gated on operator credentials and explicit approval.
+    out:
+    - Federation or cross-Board private aggregation.
+  behavior:
+  - Import preserves record identity where possible and is idempotent for identical records.
+  - ExportBundle schema is versioned so future imports can migrate or reject older bundles.
+  - A real Telegram smoke test is not claimed when credentials or approval are absent.
+  constraints:
+  - ExportBundle never contains bot tokens, webhook secrets, sessions or payment charge data.
+  - Backups follow the same exclusion rules as exports.
+  bdd_scenarios:
+  - id: CL-PORT-001
+    scenario: Export excludes secrets and payment data
+    steps:
+    - Given a Board with configuration records and a Payment
+    - When the Administrator exports it
+    - Then the ExportBundle contains settings and records
+    - And it contains no sessions secrets or payment data
+  - id: CL-PORT-002
+    scenario: Import is idempotent
+    steps:
+    - Given an ExportBundle already imported into an instance
+    - When the same bundle is imported again
+    - Then identical records are not duplicated
+  - id: CL-PORT-003
+    scenario: Fresh self-hosted installation runs the acceptance flow
+    steps:
+    - Given a fresh Compose installation with token HTTPS and secrets configured
+    - When the operator runs the PRD acceptance flow
+    - Then every step completes
+    - And the real Telegram smoke test is reported separately as pending or passed
+  open_questions:
+  - The ExportBundle schema version policy and migration path are not specified.
+  - Backup cadence, retention window and restore drill expectations need a decision.

@@ -1,0 +1,494 @@
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import type { Pool as PoolType, PoolClient as PoolClientType, QueryResultRow } from "pg";
+import { expiresAt, initialVisibility, isExpired } from "../domain/lifecycle.js";
+import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../domain/types.js";
+import type {
+  CatalogCursor,
+  CreateBoardInput,
+  ImportedPublication,
+  ListCatalogInput,
+  ListCatalogResult,
+  Listing,
+  OccurrenceInput,
+  Repository,
+  UpsertOutcome,
+} from "./repository.js";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS boards (
+  id uuid PRIMARY KEY,
+  chat_id text NOT NULL,
+  topic_id text,
+  config_version integer NOT NULL,
+  config jsonb NOT NULL,
+  secret text NOT NULL,
+  billing_state text NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS board_configs (
+  board_id uuid NOT NULL REFERENCES boards(id),
+  version integer NOT NULL,
+  config jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (board_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS source_events (
+  id bigserial PRIMARY KEY,
+  bot_instance_id text NOT NULL,
+  update_id bigint NOT NULL,
+  payload_min jsonb NOT NULL,
+  state text NOT NULL,
+  received_at timestamptz NOT NULL,
+  UNIQUE (bot_instance_id, update_id)
+);
+
+CREATE TABLE IF NOT EXISTS publications (
+  id uuid PRIMARY KEY,
+  board_id uuid NOT NULL REFERENCES boards(id),
+  chat_id text NOT NULL,
+  message_id bigint NOT NULL,
+  canonical_url text NOT NULL,
+  author_key text,
+  source_date timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  visibility text NOT NULL,
+  source_status text NOT NULL,
+  entity jsonb NOT NULL,
+  schema_version integer NOT NULL,
+  updated_at timestamptz NOT NULL,
+  UNIQUE (board_id, chat_id, message_id, canonical_url)
+);
+
+CREATE INDEX IF NOT EXISTS publications_catalog
+  ON publications (board_id, visibility, source_date);
+CREATE INDEX IF NOT EXISTS publications_expires ON publications (expires_at);
+CREATE INDEX IF NOT EXISTS publications_canonical ON publications (canonical_url);
+
+CREATE TABLE IF NOT EXISTS favorites (
+  board_id uuid NOT NULL REFERENCES boards(id),
+  telegram_user_id text NOT NULL,
+  publication_id uuid NOT NULL REFERENCES publications(id),
+  UNIQUE (board_id, telegram_user_id, publication_id)
+);
+
+CREATE TABLE IF NOT EXISTS board_blocks (
+  board_id uuid NOT NULL REFERENCES boards(id),
+  author_key text NOT NULL,
+  UNIQUE (board_id, author_key)
+);
+`;
+
+const nodeRequire = createRequire(import.meta.url);
+const { Pool } = nodeRequire("pg") as typeof import("pg");
+
+function stableNegativeId(key: string): number {
+  let hash = 5381;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = ((hash * 33) ^ key.charCodeAt(index)) >>> 0;
+  }
+  return -(hash % 2147483647) - 1;
+}
+
+function iso(value: unknown): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function toListing(row: QueryResultRow): Listing {
+  return {
+    id: String(row["id"]),
+    boardId: String(row["board_id"]),
+    chatId: String(row["chat_id"]),
+    messageId: Number(row["message_id"]),
+    canonicalUrl: String(row["canonical_url"]),
+    authorKey: row["author_key"] === null || row["author_key"] === undefined ? null : String(row["author_key"]),
+    sourceDate: iso(row["source_date"]),
+    expiresAt: iso(row["expires_at"]),
+    visibility: String(row["visibility"]) as Visibility,
+    sourceStatus: String(row["source_status"]) as SourceStatus,
+    entity: row["entity"] as Entity,
+  };
+}
+
+function boardFromRow(row: QueryResultRow): Board {
+  return {
+    id: String(row["id"]),
+    chatId: String(row["chat_id"]),
+    topicId: row["topic_id"] === null || row["topic_id"] === undefined ? null : String(row["topic_id"]),
+    configVersion: Number(row["config_version"]),
+    config: row["config"] as BoardConfig,
+    secret: String(row["secret"]),
+    billingState: String(row["billing_state"]),
+    createdAt: iso(row["created_at"]),
+  };
+}
+
+export class PgRepository implements Repository {
+  readonly kind = "postgres" as const;
+
+  private constructor(private readonly pool: PoolType) {}
+
+  static async create(databaseUrl: string): Promise<PgRepository> {
+    const pool = new Pool({ connectionString: databaseUrl });
+    const repository = new PgRepository(pool);
+    await repository.migrate();
+    return repository;
+  }
+
+  private async migrate(): Promise<void> {
+    await this.pool.query(SCHEMA);
+  }
+
+  private async transaction<T>(fn: (client: PoolClientType) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async createBoard(input: CreateBoardInput): Promise<Board> {
+    const id = randomUUID();
+    const config = input.config;
+    const topicId = config.source.topic_id ?? null;
+    await this.transaction(async (client) => {
+      await client.query(
+        "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now],
+      );
+      await client.query(
+        "INSERT INTO board_configs (board_id, version, config, created_at) VALUES ($1,$2,$3,$4)",
+        [id, 1, JSON.stringify(config), input.now],
+      );
+    });
+    return {
+      id,
+      chatId: config.source.chat_id,
+      topicId,
+      configVersion: 1,
+      config,
+      secret: input.secret,
+      billingState: "active",
+      createdAt: input.now,
+    };
+  }
+
+  async getBoard(boardId: string): Promise<Board | null> {
+    const result = await this.pool.query("SELECT * FROM boards WHERE id = $1", [boardId]);
+    return result.rowCount ? boardFromRow(result.rows[0]!) : null;
+  }
+
+  async findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null> {
+    const result = await this.pool.query(
+      "SELECT * FROM boards WHERE chat_id = $1 AND topic_id IS NOT DISTINCT FROM $2 ORDER BY created_at LIMIT 1",
+      [chatId, topicId],
+    );
+    return result.rowCount ? boardFromRow(result.rows[0]!) : null;
+  }
+
+  async updateBoardConfig(
+    boardId: string,
+    expectedVersion: number,
+    config: BoardConfig,
+    now: string,
+  ): Promise<{ version: number } | "conflict" | null> {
+    return this.transaction(async (client) => {
+      const locked = await client.query("SELECT config_version FROM boards WHERE id = $1 FOR UPDATE", [
+        boardId,
+      ]);
+      if (!locked.rowCount) return null;
+      const current = Number(locked.rows[0]!["config_version"]);
+      if (current !== expectedVersion) return "conflict";
+      const next = current + 1;
+      const topicId = config.source.topic_id ?? null;
+      await client.query(
+        "INSERT INTO board_configs (board_id, version, config, created_at) VALUES ($1,$2,$3,$4)",
+        [boardId, next, JSON.stringify(config), now],
+      );
+      await client.query(
+        "UPDATE boards SET config = $1, config_version = $2, chat_id = $3, topic_id = $4 WHERE id = $5",
+        [JSON.stringify(config), next, config.source.chat_id, topicId, boardId],
+      );
+      return { version: next };
+    });
+  }
+
+  async recordEvent(
+    botInstanceId: string,
+    updateId: number,
+    payload: unknown,
+  ): Promise<{ duplicate: boolean }> {
+    const result = await this.pool.query(
+      "INSERT INTO source_events (bot_instance_id, update_id, payload_min, state, received_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (bot_instance_id, update_id) DO NOTHING",
+      [botInstanceId, updateId, JSON.stringify(payload), "accepted", new Date().toISOString()],
+    );
+    return { duplicate: (result.rowCount ?? 0) === 0 };
+  }
+
+  async upsertOccurrence(input: OccurrenceInput): Promise<UpsertOutcome> {
+    return this.transaction(async (client) => {
+      await client.query("SELECT id FROM boards WHERE id = $1 FOR UPDATE", [input.board.id]);
+
+      const existing = await client.query(
+        "SELECT id FROM publications WHERE board_id = $1 AND chat_id = $2 AND message_id = $3 AND canonical_url = $4",
+        [input.board.id, input.chatId, input.messageId, input.canonicalUrl],
+      );
+      if (existing.rowCount) {
+        return { status: "duplicate", id: String(existing.rows[0]!["id"]) };
+      }
+
+      if (input.authorKey) {
+        const blocked = await client.query(
+          "SELECT 1 FROM board_blocks WHERE board_id = $1 AND author_key = $2",
+          [input.board.id, input.authorKey],
+        );
+        if (blocked.rowCount) return { status: "blocked" };
+      }
+
+      const expires = expiresAt(new Date(input.sourceDate), input.board.config.publication.ttl_seconds);
+      const expired = isExpired(expires, input.now);
+
+      if (!expired && input.authorKey) {
+        const count = await client.query(
+          "SELECT COUNT(*) AS n FROM publications WHERE board_id = $1 AND author_key = $2 AND visibility IN ('active','pending') AND expires_at > $3",
+          [input.board.id, input.authorKey, input.now.toISOString()],
+        );
+        if (Number(count.rows[0]!["n"]) >= input.board.config.publication.max_active_per_author) {
+          return { status: "quota" };
+        }
+      }
+
+      let visibility: Visibility;
+      if (input.authorKey === null) {
+        visibility = expired ? "expired" : "pending";
+      } else {
+        visibility = initialVisibility(
+          input.board.config.publication.moderation,
+          expires,
+          input.now,
+        );
+      }
+
+      const id = randomUUID();
+      await client.query(
+        "INSERT INTO publications (id, board_id, chat_id, message_id, canonical_url, author_key, source_date, expires_at, visibility, source_status, entity, schema_version, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+        [
+          id,
+          input.board.id,
+          input.chatId,
+          input.messageId,
+          input.canonicalUrl,
+          input.authorKey,
+          input.sourceDate,
+          expires.toISOString(),
+          visibility,
+          "unknown",
+          JSON.stringify(input.entity),
+          input.board.config.schema_version,
+          input.now.toISOString(),
+        ],
+      );
+      return { status: expired && visibility === "expired" ? "expired" : "inserted", id };
+    });
+  }
+
+  async reconcileEdit(
+    boardId: string,
+    chatId: string,
+    messageId: number,
+    keepUrls: readonly string[],
+    now: Date,
+  ): Promise<number> {
+    const params: unknown[] = [now.toISOString(), boardId, chatId, messageId];
+    let keepClause = "";
+    if (keepUrls.length > 0) {
+      params.push(keepUrls);
+      keepClause = "AND NOT (canonical_url = ANY($5::text[]))";
+    }
+    const result = await this.pool.query(
+      `UPDATE publications SET visibility = 'hidden', updated_at = $1 WHERE board_id = $2 AND chat_id = $3 AND message_id = $4 AND visibility IN ('active','pending') ${keepClause}`,
+      params,
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async listOccurrences(boardId: string, chatId: string, messageId: number): Promise<Listing[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM publications WHERE board_id = $1 AND chat_id = $2 AND message_id = $3 ORDER BY source_date DESC",
+      [boardId, chatId, messageId],
+    );
+    return result.rows.map(toListing);
+  }
+
+  async getPublication(boardId: string, id: string): Promise<Listing | null> {
+    const result = await this.pool.query(
+      "SELECT * FROM publications WHERE board_id = $1 AND id = $2",
+      [boardId, id],
+    );
+    return result.rowCount ? toListing(result.rows[0]!) : null;
+  }
+
+  async listCatalog(input: ListCatalogInput): Promise<ListCatalogResult> {
+    const params: unknown[] = [input.boardId, input.now.toISOString()];
+    let qClause = "";
+    if (input.q && input.q.trim()) {
+      params.push(`%${input.q.trim()}%`);
+      qClause = ` AND (canonical_url ILIKE $${params.length} OR entity::text ILIKE $${params.length})`;
+    }
+    let cursorClause = "";
+    if (input.cursor) {
+      params.push(input.cursor.sourceDate, input.cursor.id);
+      cursorClause = ` AND (source_date < $${params.length - 1} OR (source_date = $${params.length - 1} AND id < $${params.length}))`;
+    }
+    const limit = Math.min(Math.max(input.limit, 1), 100);
+    params.push(limit + 1);
+    const sql = `
+      WITH ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_url ORDER BY source_date DESC, message_id DESC, id DESC) AS rn
+        FROM publications
+        WHERE board_id = $1 AND visibility = 'active' AND source_status <> 'unavailable' AND expires_at > $2${qClause}
+      )
+      SELECT * FROM ranked WHERE rn = 1${cursorClause}
+      ORDER BY source_date DESC, id DESC
+      LIMIT $${params.length}
+    `;
+    const result = await this.pool.query(sql, params);
+    const items = result.rows.slice(0, limit).map(toListing);
+    const hasMore = result.rows.length > limit;
+    const last = items.at(-1);
+    const nextCursor: CatalogCursor | null =
+      hasMore && last ? { sourceDate: last.sourceDate, id: last.id } : null;
+    return { items, nextCursor };
+  }
+
+  async listAllPublications(boardId: string): Promise<Listing[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM publications WHERE board_id = $1 ORDER BY source_date DESC",
+      [boardId],
+    );
+    return result.rows.map(toListing);
+  }
+
+  async importPublications(
+    board: Board,
+    records: readonly ImportedPublication[],
+    now: Date,
+  ): Promise<{ imported: number; skipped: number }> {
+    return this.transaction(async (client) => {
+      let imported = 0;
+      let skipped = 0;
+      for (const record of records) {
+        const sourceDate = new Date(record.sourceDate);
+        if (Number.isNaN(sourceDate.getTime())) {
+          skipped += 1;
+          continue;
+        }
+        const expires = expiresAt(sourceDate, board.config.publication.ttl_seconds);
+        const visibility: Visibility = isExpired(expires, now) ? "expired" : record.visibility;
+        const sourceIso = sourceDate.toISOString();
+        const messageId = stableNegativeId(`${record.canonicalUrl}|${sourceIso}`);
+        const result = await client.query(
+          "INSERT INTO publications (id, board_id, chat_id, message_id, canonical_url, author_key, source_date, expires_at, visibility, source_status, entity, schema_version, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING",
+          [
+            randomUUID(),
+            board.id,
+            board.chatId,
+            messageId,
+            record.canonicalUrl,
+            record.authorKey,
+            sourceIso,
+            expires.toISOString(),
+            visibility,
+            record.sourceStatus,
+            JSON.stringify(record.entity),
+            board.config.schema_version,
+            now.toISOString(),
+          ],
+        );
+        if ((result.rowCount ?? 0) > 0) imported += 1;
+        else skipped += 1;
+      }
+      return { imported, skipped };
+    });
+  }
+
+  async listMine(boardId: string, authorKey: string, now: Date): Promise<Listing[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM publications WHERE board_id = $1 AND author_key = $2 AND expires_at > $3 ORDER BY source_date DESC",
+      [boardId, authorKey, now.toISOString()],
+    );
+    return result.rows.map(toListing);
+  }
+
+  async setVisibility(boardId: string, id: string, visibility: Visibility): Promise<boolean> {
+    const result = await this.pool.query(
+      "UPDATE publications SET visibility = $1, updated_at = $2 WHERE board_id = $3 AND id = $4",
+      [visibility, new Date().toISOString(), boardId, id],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async addFavorite(
+    boardId: string,
+    telegramUserId: string,
+    publicationId: string,
+  ): Promise<boolean> {
+    const publication = await this.getPublication(boardId, publicationId);
+    if (!publication) return false;
+    await this.pool.query(
+      "INSERT INTO favorites (board_id, telegram_user_id, publication_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+      [boardId, telegramUserId, publicationId],
+    );
+    return true;
+  }
+
+  async removeFavorite(
+    boardId: string,
+    telegramUserId: string,
+    publicationId: string,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM favorites WHERE board_id = $1 AND telegram_user_id = $2 AND publication_id = $3",
+      [boardId, telegramUserId, publicationId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async listFavorites(boardId: string, telegramUserId: string, now: Date): Promise<Listing[]> {
+    const result = await this.pool.query(
+      `SELECT p.* FROM favorites f JOIN publications p ON p.id = f.publication_id AND p.board_id = f.board_id
+       WHERE f.board_id = $1 AND f.telegram_user_id = $2 AND p.visibility = 'active' AND p.source_status <> 'unavailable' AND p.expires_at > $3
+       ORDER BY p.source_date DESC`,
+      [boardId, telegramUserId, now.toISOString()],
+    );
+    return result.rows.map(toListing);
+  }
+
+  async blockAuthor(boardId: string, authorKey: string): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO board_blocks (board_id, author_key) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+      [boardId, authorKey],
+    );
+  }
+
+  async isBlocked(boardId: string, authorKey: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "SELECT 1 FROM board_blocks WHERE board_id = $1 AND author_key = $2",
+      [boardId, authorKey],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}
