@@ -112,6 +112,63 @@ describe("HTTP API", () => {
     expect(fetched.json().name).toBe("Jobs v2");
   });
 
+  it("updates the link allowlist without changing other board settings", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+    const updated = await app.inject({
+      method: "PUT",
+      url: `/v1/boards/${boardId}/allowed-domains`,
+      headers: { "x-fake-admin": "1" },
+      payload: { expectedVersion: 1, allowed_domains: ["hh.ru", "avito.ru"] },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toEqual({ version: 2, allowed_domains: ["hh.ru", "avito.ru"] });
+
+    const fetched = await app.inject({ method: "GET", url: `/v1/boards/${boardId}` });
+    expect(fetched.json()).toMatchObject({
+      name: "Jobs",
+      version: 2,
+      allowed_domains: ["hh.ru", "avito.ru"],
+    });
+    expect(fetched.json().publication).toEqual(CONFIG.publication);
+  });
+
+  it("guards link allowlist updates", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+
+    const forbidden = await app.inject({
+      method: "PUT",
+      url: `/v1/boards/${boardId}/allowed-domains`,
+      payload: { expectedVersion: 1, allowed_domains: ["hh.ru"] },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const stale = await app.inject({
+      method: "PUT",
+      url: `/v1/boards/${boardId}/allowed-domains`,
+      headers: { "x-fake-admin": "1" },
+      payload: { expectedVersion: 99, allowed_domains: ["hh.ru"] },
+    });
+    expect(stale.statusCode).toBe(409);
+
+    const invalid = await app.inject({
+      method: "PUT",
+      url: `/v1/boards/${boardId}/allowed-domains`,
+      headers: { "x-fake-admin": "1" },
+      payload: { expectedVersion: 1, allowed_domains: ["not a domain"] },
+    });
+    expect(invalid.statusCode).toBe(422);
+
+    const empty = await app.inject({
+      method: "PUT",
+      url: `/v1/boards/${boardId}/allowed-domains`,
+      headers: { "x-fake-admin": "1" },
+      payload: { expectedVersion: 1, allowed_domains: [] },
+    });
+    expect(empty.statusCode).toBe(422);
+  });
+
   it("reports malformed import records without publishing them", async () => {
     const board = await createBoard();
     const boardId = board.json().boardId as string;

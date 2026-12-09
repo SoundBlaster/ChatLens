@@ -68,6 +68,10 @@ Open `http://127.0.0.1:5174/?board=<boardId>` (or set the board id in the UI).
 For local development set a Telegram user id and the `admin` toggle; inside a
 real Telegram WebApp the `initData` is exchanged at `/v1/auth/telegram`.
 
+Member tabs are Каталог, Избранное, Подписки, Мои and Правила. Administrators
+also see the billing panel and the «Белый список ссылок» editor; pasting a full
+`https://...` URL stores only its hostname, and subdomains match by suffix.
+
 ### Layout checks
 
 `web/scripts/screenshots.sh "http://127.0.0.1:5174/?board=<boardId>"` captures

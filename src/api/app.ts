@@ -378,6 +378,36 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return reply.code(200).send({ version: result.version });
   });
 
+  app.put("/v1/boards/:id/allowed-domains", async (request, reply) => {
+    const boardId = (request.params as { id: string }).id;
+    const existing = await options.repo.getBoard(boardId);
+    if (!existing) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensurePaidAdmin(request, existing))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
+    }
+    const body = request.body as
+      | { expectedVersion?: unknown; allowed_domains?: unknown }
+      | undefined;
+    if (typeof body?.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
+      return fail(reply, 422, "invalid_input", "expectedVersion is required");
+    }
+    const config = validateConfig({
+      ...existing.config,
+      allowed_domains: body?.allowed_domains,
+    });
+    const result = await options.repo.updateBoardConfig(
+      boardId,
+      body.expectedVersion,
+      config,
+      now().toISOString(),
+    );
+    if (result === null) return fail(reply, 404, "not_found", "Board not found");
+    if (result === "conflict") {
+      return fail(reply, 409, "conflict", "Configuration version conflict");
+    }
+    return reply.code(200).send({ version: result.version, allowed_domains: config.allowed_domains });
+  });
+
   app.post("/v1/telegram/webhook/:instance", async (request, reply) => {
     const secret = header(request, "x-telegram-bot-api-secret-token");
     if (secret !== options.webhookSecret) {

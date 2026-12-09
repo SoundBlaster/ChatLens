@@ -80,6 +80,24 @@ function filterFromDraft(draft: Record<string, string>): Record<string, string> 
   return filter;
 }
 
+function normalizeDomainInput(value: string): string {
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === "") return "";
+  try {
+    if (trimmed.includes("://")) return new URL(trimmed).hostname.toLowerCase();
+  } catch {
+    return trimmed;
+  }
+  return (trimmed.split("/")[0] ?? "").replace(/\.$/, "");
+}
+
+function parseDomains(value: string): string[] {
+  return value
+    .split(/[\s,;]+/)
+    .map(normalizeDomainInput)
+    .filter((domain) => domain !== "");
+}
+
 function entityRows(entity: Record<string, unknown>, template: Template): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
   const push = (label: string, value: string | null): void => {
@@ -200,6 +218,9 @@ export default function App(): JSX.Element {
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [domainDraft, setDomainDraft] = useState("");
+  const [domainsLoading, setDomainsLoading] = useState(false);
+  const [domainsNotice, setDomainsNotice] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem("chatlens.board", boardId);
@@ -268,6 +289,10 @@ export default function App(): JSX.Element {
       cancelled = true;
     };
   }, [boardId]);
+
+  useEffect(() => {
+    setDomainDraft(board?.allowed_domains.join("\n") ?? "");
+  }, [board?.id, board?.version]);
 
   useEffect(() => {
     if (!authReady || authFailed || !admin || !boardId) {
@@ -341,6 +366,34 @@ export default function App(): JSX.Element {
       setBillingNotice(cause instanceof Error ? cause.message : "Не удалось создать счёт");
     } finally {
       setBillingLoading(false);
+    }
+  }
+
+  async function saveDomains(): Promise<void> {
+    if (!board) return;
+    setDomainsLoading(true);
+    setDomainsNotice(null);
+    try {
+      const saved = await api<{ version: number; allowed_domains: string[] }>(
+        `/v1/boards/${board.id}/allowed-domains`,
+        {
+          method: "PUT",
+          headers: {
+            ...authHeaders(userId, true, token),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            expectedVersion: board.version,
+            allowed_domains: parseDomains(domainDraft),
+          }),
+        },
+      );
+      setBoard({ ...board, allowed_domains: saved.allowed_domains, version: saved.version });
+      setDomainsNotice("Список сохранён");
+    } catch (cause) {
+      setDomainsNotice(cause instanceof Error ? cause.message : "Не удалось сохранить список");
+    } finally {
+      setDomainsLoading(false);
     }
   }
 
@@ -570,6 +623,46 @@ export default function App(): JSX.Element {
             </button>
           </div>
           {billingNotice ? <p className="hint">{billingNotice}</p> : null}
+        </section>
+      ) : null}
+
+      {admin && board ? (
+        <section className="settings">
+          <div className="settings__head">
+            <div>
+              <h2>Белый список ссылок</h2>
+              <p className="hint">
+                Бот принимает ссылки только с этих доменов. Поддомены разрешаются
+                автоматически: для <code>hh.ru</code> подойдёт <code>spb.hh.ru</code>.
+              </p>
+            </div>
+            <span className="badge badge--active">{board.allowed_domains.length}</span>
+          </div>
+          <label className="settings__label" htmlFor="allowedDomains">
+            Домены, по одному на строку
+          </label>
+          <textarea
+            id="allowedDomains"
+            aria-label="Домены для ссылок"
+            className="settings__input"
+            placeholder={"example.com\nhh.ru"}
+            value={domainDraft}
+            onChange={(event) => setDomainDraft(event.target.value)}
+          />
+          <div className="settings__actions">
+            <button
+              type="button"
+              onClick={() => void saveDomains()}
+              disabled={domainsLoading || parseDomains(domainDraft).length === 0}
+            >
+              Сохранить список
+            </button>
+          </div>
+          <p className="hint">
+            Можно вставить адрес со страницы: <code>https://hh.ru/vacancy/123</code> —
+            сохранится <code>hh.ru</code>.
+          </p>
+          {domainsNotice ? <p className="hint">{domainsNotice}</p> : null}
         </section>
       ) : null}
 

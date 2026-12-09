@@ -1,0 +1,99 @@
+id: CL-SPEC-0011
+title: 'ChatLens — Administrator Link Allowlist Settings'
+kind: spec
+created_at: '2026-12-09T23:45:00Z'
+updated_at: '2026-12-09T23:45:00Z'
+status: specified
+maturity: 0.6
+depends_on: []
+refines:
+- CL-SPEC-0002
+relates_to:
+- CL-SPEC-0010
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- Board
+- BoardConfig
+- Administrator
+- Listing
+acceptance:
+- An Administrator can replace the Board's allowed domains from the Mini App without editing raw configuration.
+- The server persists the change as a new BoardConfig version, preserves all other settings, and rejects non-administrators, stale versions, invalid domains and empty lists.
+- The Rules page and saved allowlist reflect the new domains immediately, and the input accepts a pasted page URL by reducing it to its hostname.
+- The settings panel has no horizontal overflow at 234, 312, 375 and 768 pixels.
+acceptance_evidence:
+- criterion: 'An Administrator can replace the Board''s allowed domains from the Mini App without editing raw configuration.'
+  evidence: >-
+    web/src/App.tsx renders the administrator-only «Белый список ссылок» panel
+    with a `Домены для ссылок` textarea and «Сохранить список» button. The e2e
+    test `updates the link allowlist from the administrator panel` fills
+    `https://hh.ru/vacancy/123` and `avito.ru`, saves, and observes the update.
+- criterion: 'The server persists the change as a new BoardConfig version, preserves all other settings, and rejects non-administrators, stale versions, invalid domains and empty lists.'
+  evidence: >-
+    `PUT /v1/boards/:id/allowed-domains` in src/api/app.ts validates the merged
+    config and calls updateBoardConfig with the expected version. tests/api.test.ts
+    `updates the link allowlist without changing other board settings` asserts
+    version 2, new domains and unchanged publication settings; `guards link
+    allowlist updates` asserts 403, 409, 422 invalid and 422 empty responses.
+- criterion: 'The Rules page and saved allowlist reflect the new domains immediately, and the input accepts a pasted page URL by reducing it to its hostname.'
+  evidence: >-
+    web/src/App.tsx normalizes pasted URLs to hostnames and updates the Board
+    state from the save response, so the Rules tab re-renders without reload.
+    The e2e test asserts the `.rules__domains` text becomes `hh.ru, avito.ru`.
+- criterion: 'The settings panel has no horizontal overflow at 234, 312, 375 and 768 pixels.'
+  evidence: >-
+    e2e/browser.e2e.ts uses `expectNoOverflow` at 234, 312, 375 and 768 for the
+    allowlist test. Screenshots w234.png, w312.png, w375.png and w768.png in
+    /tmp/chatlens-shots-domains were captured with web/scripts/screenshots.sh and
+    inspected: no horizontal overflow, the textarea stays usable and the button
+    is not clipped.
+specification:
+  objective: >-
+    Let an Administrator change which sites a Board accepts as links without
+    constructing or editing the full BoardConfig payload.
+  scope:
+    in:
+    - Administrator-only Mini App panel for the allowlist.
+    - A versioned API endpoint that replaces `allowed_domains` and preserves all other settings.
+    - Pasted URL to hostname normalization in the UI.
+    - Immediate reflection of the new list on the Rules page.
+    out:
+    - Wildcard, path or per-link approval rules.
+    - Editing name, access, template, TTL, quota or moderation from the Mini App.
+    - Notifying Members about allowlist changes.
+  behavior:
+  - The panel is visible only when the local admin toggle is enabled; the API still verifies administrator status.
+  - The endpoint requires `expectedVersion` and returns 409 on a stale version.
+  - Domains are lowercased by existing config validation; a leading `www.` is not removed automatically.
+  - Existing links are not re-evaluated or removed when the allowlist changes.
+  constraints:
+  - Do not reveal Telegram IDs or board secrets.
+  - Do not silently accept a different board's version.
+  - Keep the list in BoardConfig history rather than a separate mutable table.
+  bdd_scenarios:
+  - id: CL-DOMAINS-001
+    scenario: Administrator changes the allowlist
+    steps:
+    - Given an Administrator viewing a Board in the Mini App
+    - When the Administrator replaces the domain list and saves
+    - Then a new BoardConfig version is stored
+    - And the Rules page shows the new domains
+  - id: CL-DOMAINS-002
+    scenario: Stale or invalid allowlist update is rejected
+    steps:
+    - Given a Board whose configuration has moved to a newer version
+    - When an Administrator saves with the old version
+    - Then the API returns 409
+    - And an empty or malformed domain list returns 422
+  - id: CL-DOMAINS-003
+    scenario: Pasted page URL becomes a hostname
+    steps:
+    - Given an Administrator pasting a full https page URL
+    - When the allowlist is saved
+    - Then only the hostname is stored
+  open_questions:
+  - Whether removing a domain should hide existing cards from that domain is not decided.
+  - Whether the panel should support wildcard subdomains explicitly is not decided; current suffix matching already covers subdomains.

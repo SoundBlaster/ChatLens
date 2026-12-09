@@ -59,6 +59,7 @@ All protected endpoints use session; error envelope `{error:{code,message}}`. 40
 - POST /v1/boards {config} -> boardId (verified admin)
 - GET /v1/boards/:id -> config public subset
 - PATCH /v1/boards/:id {expectedVersion,config} -> version
+- PUT /v1/boards/:id/allowed-domains {expectedVersion,allowed_domains} -> {version,allowed_domains} (admin; preserves other config)
 - POST /v1/boards/:id/import {records:[{messageId,sourceDate,authorId?,urls[],titleHint?}]} -> jobId; max 500 records/request; validate source binding; import is admin-supplied, not independently authenticated history
 - GET /v1/boards/:id/import/:jobId -> counters,state
 - GET /v1/boards/:id/listings?q=&cursor=&limit=&filters= -> items,nextCursor; limit <=100, stable keyset (source_date,id), typed filter validation

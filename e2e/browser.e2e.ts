@@ -170,6 +170,18 @@ test("shows plain-language board rules without catalog data", async ({ page, req
   await expectNoOverflow(page);
 });
 
+test("updates the link allowlist from the administrator panel", async ({ page, request }) => {
+  const board = await createBoard(request, "Domains E2E", "vacancy_v1");
+  await openBoard(page, board.boardId, "rules", true);
+  const domains = page.getByLabel("Домены для ссылок");
+  await expect(domains).toHaveValue("example.com");
+  await domains.fill("https://hh.ru/vacancy/123\navito.ru");
+  await page.getByRole("button", { name: "Сохранить список" }).click();
+  await expect(page.getByText("Список сохранён", { exact: false })).toBeVisible();
+  await expect(page.locator(".rules__domains")).toHaveText("hh.ru, avito.ru");
+  await expectNoOverflow(page);
+});
+
 test("shows the billing panel to the administrator without blocking access", async ({
   page,
   request,

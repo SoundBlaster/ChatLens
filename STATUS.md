@@ -20,9 +20,11 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | billing layout screenshots | `/tmp/chatlens-shots-billing3` at 234/312/375/768; panel, buttons and select controls fit, select text no longer clipped |
 | quota eviction screenshots | `/tmp/chatlens-shots-quota` at 234/312/375/768; «Мои» shows 5 active cards plus an `evicted` badge for the oldest item, no horizontal overflow or clipped controls |
 | `CL-SPEC-0010` acceptance evidence | shape + semantic validation clean; 4/4 criteria; `CL-SPEC-0010.scenarios.json` regenerated |
+| `CL-SPEC-0011` acceptance evidence | shape + semantic validation clean; 4/4 criteria; `CL-SPEC-0011.scenarios.json` regenerated |
 | rules page screenshots | `/tmp/chatlens-shots-rules` at 234/312/375/768; «Правила» shows board values (example.com, 30 days, 5 cards), no horizontal overflow or clipped text |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **5 passed**: both templates, unknown fields, cross-board isolation, plain-language Rules with no cards, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
-| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **153 passed**, 11 PG skipped |
+| allowlist panel screenshots | `/tmp/chatlens-shots-domains` at 234/312/375/768; admin textarea, save button and count badge remain usable with no horizontal overflow |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **6 passed**: both templates, unknown fields, cross-board isolation, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -45,9 +47,9 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 153 default SQLite/unit/API tests across 23 executed files; plus
+Test breakdown: 155 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 5 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 6 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -139,6 +141,13 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
   (`allowed_domains`, `ttl_seconds`, `max_active_per_author`, `moderation`,
   `access`). The tab does not load listings. Browser e2e asserts the content,
   board values and zero cards; screenshots checked at 234/312/375/768.
+- `CL-SPEC-0011 Allowlist settings`: administrator-only «Белый список ссылок»
+  panel in the Mini App; `PUT /v1/boards/:id/allowed-domains` requires
+  `expectedVersion`, validates the merged config and preserves name, access,
+  template, TTL, quota and moderation. Pasted `https://...` URLs are reduced to
+  hostnames; subdomains continue to match by suffix. Saving updates the Rules
+  tab immediately. API tests cover 200, 403, 409 and 422; browser e2e covers save
+  and refresh; screenshots checked at 234/312/375/768.
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
   isolation, opt-in subscription save/reload/delete and overflow at 234/312/375/768.

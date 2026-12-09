@@ -63,6 +63,7 @@ body {
 
 input,
 select,
+textarea,
 button {
   background: var(--panel-2);
   color: var(--text);
@@ -441,4 +442,49 @@ button:disabled {
   border-left: 3px solid var(--accent);
   border-radius: 6px;
   padding: 8px 10px;
+}
+
+.settings {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.settings h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.settings .hint {
+  margin: 4px 0 0;
+}
+
+.settings__label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings__input {
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
