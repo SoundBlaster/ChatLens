@@ -98,7 +98,10 @@ fuser -k 3001/tcp
   (`ENRICHMENT_WORKER=1` + bot token) перепроверяет подписку, видимость/срок/
   source_status и membership (uncached `getChatMember`) прямо перед `sendMessage`.
 - Уведомления только на первое `active` у live ingestion; import/backfill/rebuild
-  не уведомляют. Пользователь должен заранее открыть/запустить бота, иначе
+  не уведомляют; для live фильтры перепроверяются после enrichment, чтобы
+  учитывать salary/company и другие поля из метаданных. Если источник этих полей
+  не отдаёт (например, hh.ru), фильтр по ним не сработает. Пользователь должен
+  заранее открыть/запустить бота, иначе
   `sendMessage` вернёт ошибку, а job уйдёт в retry → failed (видно в `jobs`).
 - Exactly-once не гарантируется: crash между `sendMessage` и записью состояния
   может дать дубль; состояние попыток хранится в `jobs`.

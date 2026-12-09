@@ -85,6 +85,7 @@ export interface EnrichmentJob {
   publicationId: string;
   url: string;
   attempts: number;
+  notifySubscriptions: boolean;
 }
 
 export interface EnqueueEnrichmentInput {
@@ -92,6 +93,7 @@ export interface EnqueueEnrichmentInput {
   publicationId: string;
   url: string;
   now: Date;
+  notifySubscriptions?: boolean;
 }
 
 export interface Subscription {

@@ -541,6 +541,7 @@ export class PgRepository implements Repository {
           boardId: input.boardId,
           publicationId: input.publicationId,
           url: input.url,
+          notifySubscriptions: input.notifySubscriptions === true,
         }),
         0,
         nowIso,
@@ -570,13 +571,19 @@ export class PgRepository implements Repository {
     );
     if (!result.rowCount) return null;
     const row = result.rows[0]!;
-    const payload = row["payload"] as { boardId: string; publicationId: string; url: string };
+    const payload = row["payload"] as {
+      boardId: string;
+      publicationId: string;
+      url: string;
+      notifySubscriptions?: boolean;
+    };
     return {
       id: String(row["id"]),
       boardId: payload.boardId,
       publicationId: payload.publicationId,
       url: payload.url,
       attempts: Number(row["attempts"]),
+      notifySubscriptions: payload.notifySubscriptions === true,
     };
   }
 

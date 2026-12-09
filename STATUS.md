@@ -12,7 +12,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `npm test` (`vitest run`) | 20 files, **111 passed**, 10 PG skipped |
+| `npm test` (`vitest run`) | 20 files, **113 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -22,6 +22,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
+| subscription filter recheck | live enrichment jobs now re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false`; tests 113 pass |
 | prod subscription UI deploy | commit `3fb9f73`; `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
 | `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
@@ -30,7 +31,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
 (SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 14,
-workers 10 (enrichment 3 + notifications 7) = 111 default; plus `storage.pg` 10
+workers 12 (enrichment 3 + notifications 9) = 113 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
@@ -89,7 +90,8 @@ and `web` are deployed to production.
   subscription, visibility/expiry/source status and uncached `getChatMember`
   before `sendMessage`, with retry/backoff and `skipped` state. Live ingestion
   notifies only on first active visibility; history import/backfill produces no
-  notification. Tests: `tests/domain.subscriptions.test.ts`,
+  notification; live filters are rechecked after enrichment, history import never
+  notifies. Tests: `tests/domain.subscriptions.test.ts`,
   `tests/worker.notifications.test.ts`, storage/API additions.
 - `CL-SPEC-0007 UI`: Mini App tab «Подписки» with per-template typed filters,
   explicit opt-in toggle, save/delete, saved/inactive status and bot-start hint;

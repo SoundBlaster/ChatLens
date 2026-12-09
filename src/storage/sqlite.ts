@@ -540,6 +540,7 @@ export class SqliteRepository implements Repository {
           boardId: input.boardId,
           publicationId: input.publicationId,
           url: input.url,
+          notifySubscriptions: input.notifySubscriptions === true,
         }),
         0,
         nowIso,
@@ -567,6 +568,7 @@ export class SqliteRepository implements Repository {
         boardId: string;
         publicationId: string;
         url: string;
+        notifySubscriptions?: boolean;
       };
       return {
         id,
@@ -574,6 +576,7 @@ export class SqliteRepository implements Repository {
         publicationId: payload.publicationId,
         url: payload.url,
         attempts: Number(row["attempts"]) + 1,
+        notifySubscriptions: payload.notifySubscriptions === true,
       };
     });
   }

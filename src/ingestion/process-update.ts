@@ -93,6 +93,7 @@ export async function processUpdate(
           publicationId: outcome.id,
           url: canonicalUrl,
           now,
+          notifySubscriptions: true,
         });
         await enqueueNotificationsForPublication(repo, board.id, outcome.id, now);
       }

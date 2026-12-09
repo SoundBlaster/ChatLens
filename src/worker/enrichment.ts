@@ -1,5 +1,6 @@
 import type { Entity } from "../domain/types.js";
 import type { SourceAdapter } from "../sources/adapter.js";
+import { enqueueNotificationsForPublication } from "../services/notify.js";
 import type { Repository } from "../storage/repository.js";
 
 export interface EnrichmentWorkerOptions {
@@ -70,6 +71,14 @@ export async function processNextJob(
       result.sourceStatus,
       now(),
     );
+    if (job.notifySubscriptions) {
+      await enqueueNotificationsForPublication(
+        options.repo,
+        board.id,
+        job.publicationId,
+        now(),
+      );
+    }
     await options.repo.completeJob(job.id, now());
     log(`enrichment ${hostOf(job.url)} -> ${result.sourceStatus}`);
     return "processed";

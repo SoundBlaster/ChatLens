@@ -7,6 +7,8 @@ import { importRecords } from "../src/services/import.js";
 import { enqueueNotificationsForPublication } from "../src/services/notify.js";
 import type { ChatMemberStatus } from "../src/telegram/api.js";
 import { SqliteRepository } from "../src/storage/sqlite.js";
+import type { SourceAdapter } from "../src/sources/adapter.js";
+import { processNextJob } from "../src/worker/enrichment.js";
 import {
   processNextNotification,
   type NotificationDelivery,
@@ -240,6 +242,59 @@ describe("notification worker", () => {
       await processNextNotification({ repo, delivery, now, membership: membership("member") }),
     ).toBe("sent");
     expect(calls).toBe(3);
+  });
+
+  it("rechecks filters against enriched live metadata", async () => {
+    const { repo, board } = await setup();
+    const { delivery, sent } = recorder();
+    await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { salaryMin: 90000 },
+      enabled: true,
+      now: NOW,
+    });
+    await processUpdate(repo, update(1, 1, "https://example.com/job-1"), NOW);
+    expect(await processNextNotification({ repo, delivery, now: () => NOW })).toBe("idle");
+
+    const adapter: SourceAdapter = {
+      enrich: async () => ({
+        sourceStatus: "available",
+        entity: normalizeEntity("vacancy_v1", { salary_min: 120000, currency: "RUB" }),
+      }),
+    };
+    expect(await processNextJob({ repo, adapter, now: () => NOW })).toBe("processed");
+    expect(
+      await processNextNotification({ repo, delivery, now: () => NOW, membership: membership("member") }),
+    ).toBe("sent");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not notify for history import even after enrichment", async () => {
+    const { repo, board } = await setup();
+    const { delivery, sent } = recorder();
+    await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: { salaryMin: 90000 },
+      enabled: true,
+      now: NOW,
+    });
+    await importRecords(
+      repo,
+      board,
+      [{ messageId: 10, sourceDate: NOW.toISOString(), urls: ["https://example.com/old"] }],
+      NOW,
+    );
+    const adapter: SourceAdapter = {
+      enrich: async () => ({
+        sourceStatus: "available",
+        entity: normalizeEntity("vacancy_v1", { salary_min: 120000, currency: "RUB" }),
+      }),
+    };
+    expect(await processNextJob({ repo, adapter, now: () => NOW })).toBe("processed");
+    expect(await processNextNotification({ repo, delivery, now: () => NOW })).toBe("idle");
+    expect(sent).toHaveLength(0);
   });
 
   it("waits for the first active visibility under manual moderation", async () => {
