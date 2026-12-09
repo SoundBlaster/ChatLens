@@ -12,7 +12,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `npm test` (`vitest run`) | 20 files, **113 passed**, 10 PG skipped |
+| `npm test` (`vitest run`) | 20 files, **116 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -22,7 +22,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
-| subscription filter recheck | live enrichment jobs now re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false`; tests 113 pass |
+| subscription filter recheck | live enrichment jobs re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false` |
+| enrichment transport fix + live push | fixed Node `{all:true}` lookup in SSRF transport; `spb.hh.ru` fetched, salary 100000–140000 extracted, matching notification job sent (`done`); membership `null` now retries |
 | prod subscription UI deploy | commits `3fb9f73` (UI) + `9b11673` (filter recheck); `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
 | `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
@@ -30,13 +31,13 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
 Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
-(SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 14,
-workers 12 (enrichment 3 + notifications 9) = 113 default; plus `storage.pg` 10
+(SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 16,
+workers 13 (enrichment 3 + notifications 10) = 116 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
-contains the Mini App subscription UI and snake_case subscription JSON; `api`
-and `web` are deployed to production.
+contains the Mini App subscription UI; the current slice fixes the SSRF transport
+lookup, post-enrichment filter recheck and membership retry; `api`/`web` are deployed.
 
 ## Implemented (maps to specs)
 
@@ -81,14 +82,16 @@ and `web` are deployed to production.
   loopback/link-local/reserved ranges rejected, 3 redirects / 10s / 1 MiB, no
   cookies), `jobs` queue with lease (`FOR UPDATE SKIP LOCKED` in PostgreSQL,
   transaction lease in SQLite), worker loop, enqueue on live ingest and import.
-  Enabled on the server (`ENRICHMENT_WORKER=1`). Real `hh.ru` enrichment returns
-  `unknown` (anti-bot/403) — expected, no bypass; catalog still shows `unknown`.
+  Enabled on the server (`ENRICHMENT_WORKER=1`). Real `hh.ru` pages now enrich
+  (salary/company/location via OG/JSON-LD); intermittent DDoS-Guard 403/timeouts
+  still map to `unknown`, with no bypass.
 - `CL-SPEC-0007 Subscriptions/notifications`: saved typed filter per
   Member+Board, explicit `enabled` opt-in (`GET/POST/DELETE
   /v1/boards/:id/subscriptions`), outbox in `jobs` with dedupe
   `notify:<subscription>:<publication>`, notification worker rechecks the
   subscription, visibility/expiry/source status and uncached `getChatMember`
-  before `sendMessage`, with retry/backoff and `skipped` state. Live ingestion
+  before `sendMessage`; a null membership result retries, explicit non-member
+  statuses skip; retry/backoff and `skipped` state. Live ingestion
   notifies only on first active visibility; history import/backfill produces no
   notification; live filters are rechecked after enrichment, history import never
   notifies. Tests: `tests/domain.subscriptions.test.ts`,
@@ -147,8 +150,9 @@ Current operational nuances: `docs/OPERATIONS.md`.
 - Real Telegram notification smoke (needs a user who has started the bot).
 - Real Telegram webhook (polling is used instead).
 - Stars billing/entitlement, rate limiting, CSRF.
-- Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` currently
-  returns `unknown` (anti-bot), so cards keep the message title.
+- Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` normally
+  enriches but DDoS-Guard can intermittently return 403/timeout (`unknown`), so a
+  salary/company filter may not match every attempt.
 - A true concurrent multi-process quota race test is not run; Postgres uses a
   board-row lock, SQLite uses a single connection.
 

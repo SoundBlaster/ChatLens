@@ -2,7 +2,7 @@ id: CL-SPEC-0007
 title: 'ChatLens — Subscriptions and Notifications'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T18:55:00Z'
+updated_at: '2026-12-09T19:10:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -28,6 +28,7 @@ acceptance:
 - A saved filter does not deliver until the Member explicitly opts in.
 - New active Listings are delivered only when they match the saved typed filter.
 - Filters that depend on enriched metadata are evaluated after enrichment for live ingestion, and never for history import.
+- A transient membership-check failure retries delivery instead of permanently skipping it.
 acceptance_evidence:
 - criterion: 'A revoked member stops receiving Notifications.'
   evidence: >-
@@ -70,6 +71,11 @@ acceptance_evidence:
     metadata` matches salary_min only after the enrichment job merges it;
     `does not notify for history import even after enrichment` keeps the queue
     idle because import enrichment jobs carry notifySubscriptions=false.
+- criterion: 'A transient membership-check failure retries delivery instead of permanently skipping it.'
+  evidence: >-
+    tests/worker.notifications.test.ts `retries when the membership check is
+    temporarily unavailable` returns null once, then a member status; the job is
+    retried and then sent instead of being marked skipped.
 specification:
   objective: >-
     Let a Member save a typed filter and, after explicit opt-in, receive bot
@@ -127,6 +133,14 @@ specification:
     - When enrichment merges salary_min into the Listing
     - Then the filter is rechecked and a Notification is sent
     - But a history import with the same enriched Listing sends nothing
+  - id: CL-SUB-006
+    scenario: Membership dependency failure retries
+    steps:
+    - Given an opted-in Member with a matching Listing
+    - When the membership check temporarily fails
+    - Then the delivery job is retried, not skipped
+    - When the membership check later confirms access
+    - Then the Notification is sent
   open_questions:
   - Filter types and matching semantics for both Templates are not fixed.
   - Delivery throttling and quiet-hours behavior are not specified.

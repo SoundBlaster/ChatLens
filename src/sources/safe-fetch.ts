@@ -61,6 +61,27 @@ const defaultResolver: DnsResolver = {
   },
 };
 
+export function fixedLookup(
+  address: string,
+  family: 4 | 6,
+): (
+  hostname: string,
+  options: unknown,
+  callback: (...args: unknown[]) => void,
+) => void {
+  return (_hostname, options, callback) => {
+    const all =
+      typeof options === "object" &&
+      options !== null &&
+      (options as { all?: boolean }).all === true;
+    if (all) {
+      callback(null, [{ address, family }]);
+    } else {
+      callback(null, address, family);
+    }
+  };
+}
+
 function defaultTransport(
   url: URL,
   address: string,
@@ -80,9 +101,7 @@ function defaultTransport(
           "user-agent": options.userAgent,
           accept: "text/html,application/xhtml+xml,application/ld+json;q=0.9,*/*;q=0.1",
         },
-        lookup: (_hostname: string, _opts: unknown, callback: (err: Error | null, addr: string, fam: number) => void) => {
-          callback(null, address, family);
-        },
+        lookup: fixedLookup(address, family) as never,
         timeout: options.timeoutMs,
       },
       (response) => {

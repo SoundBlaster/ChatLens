@@ -297,6 +297,38 @@ describe("notification worker", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("retries when the membership check is temporarily unavailable", async () => {
+    const { repo, board } = await setup();
+    const { delivery, sent } = recorder();
+    let checks = 0;
+    const flakyMembership = {
+      getStatusUncached: async (): Promise<ChatMemberStatus | null> => {
+        checks += 1;
+        return checks === 1 ? null : "member";
+      },
+    };
+    await repo.upsertSubscription({
+      boardId: board.id,
+      telegramUserId: "42",
+      filter: {},
+      enabled: true,
+      now: NOW,
+    });
+    const outcome = await publication(repo, board, 1, "https://example.com/job-1");
+    await enqueueNotificationsForPublication(repo, board.id, outcome.id!, NOW);
+
+    let clock = NOW.getTime();
+    const now = () => new Date(clock);
+    expect(
+      await processNextNotification({ repo, delivery, now, membership: flakyMembership }),
+    ).toBe("retried");
+    clock += 5000;
+    expect(
+      await processNextNotification({ repo, delivery, now, membership: flakyMembership }),
+    ).toBe("sent");
+    expect(sent).toHaveLength(1);
+  });
+
   it("waits for the first active visibility under manual moderation", async () => {
     const { repo, board } = await setup("manual");
     const { delivery, sent } = recorder();

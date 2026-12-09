@@ -2,7 +2,7 @@ id: CL-SPEC-0004
 title: 'ChatLens — Ingestion and Source Projection'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T16:00:00Z'
+updated_at: '2026-12-09T19:10:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -37,6 +37,7 @@ acceptance:
 - Source status maps a successful fetch to available, 404/410 to unavailable, and 403/429/5xx/timeout to unknown.
 - Enrichment runs as a leased job and a repeated enqueue does not duplicate work.
 - SSRF guards reject private, loopback, link-local and reserved addresses, non-allowlisted hosts, nonstandard ports and unsafe redirects.
+- The HTTPS transport honors Node's single-address and all-address lookup forms when connecting to the validated address.
 acceptance_evidence:
 - criterion: 'A repeated update does not create a duplicate Publication.'
   evidence: >-
@@ -86,6 +87,11 @@ acceptance_evidence:
     tests/sources.ssrf.test.ts rejects 0/10/127/100.64/169.254/172.16/192.168/
     198.18/203.0.113/224, ::1/fc/fd/fe80/2001:db8/IPv4-mapped; also rejects
     non-allowlisted hosts, nonstandard ports, http redirects and redirect loops.
+- criterion: 'The HTTPS transport honors Node''s single-address and all-address lookup forms when connecting to the validated address.'
+  evidence: >-
+    tests/sources.ssrf.test.ts `fixedLookup` verifies the `{all: true}` array form and
+    the single-address form; the transport always connects to the validated address
+    while preserving the TLS hostname.
 specification:
   objective: >-
     Convert live Telegram updates into normalized Publication occurrences through a

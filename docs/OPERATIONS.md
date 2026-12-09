@@ -88,8 +88,9 @@ fuser -k 3001/tcp
 
 - Enrichment выполняется фоновым worker'ом (`ENRICHMENT_WORKER=1`): SourceAdapter
   тянет Open Graph/JSON‑LD с разрешённых доменов через SSRF‑safe fetch и
-  обновляет `entity`/`source_status`. На сервере `hh.ru` сейчас отдаёт `unknown`
-  (анти‑бот/403) — это ожидаемо, без обхода; заголовок остаётся из message text.
+  обновляет `entity`/`source_status`. `hh.ru` страницы обычно обогащаются
+  (зарплата/компания/локация из OG/JSON‑LD); DDoS‑Guard иногда отдаёт 403/timeout
+  → `unknown`, без обхода; тогда остаётся заголовок из message text.
 - `source_status`: 200 → available, 404/410 → unavailable, 403/429/timeout/5xx →
   unknown; unavailable скрывается в каталоге.
 - Подписки: хранится typed filter + `enabled` (явный opt-in через API; сохранение
@@ -97,10 +98,11 @@ fuser -k 3001/tcp
   `kind=notification` и dedupe `notify:<subscription>:<publication>`. Worker
   (`ENRICHMENT_WORKER=1` + bot token) перепроверяет подписку, видимость/срок/
   source_status и membership (uncached `getChatMember`) прямо перед `sendMessage`.
+  `null` от membership (сетевой сбой) → retry, явный non-member статус → skip.
 - Уведомления только на первое `active` у live ingestion; import/backfill/rebuild
   не уведомляют; для live фильтры перепроверяются после enrichment, чтобы
   учитывать salary/company и другие поля из метаданных. Если источник этих полей
-  не отдаёт (например, hh.ru), фильтр по ним не сработает. Пользователь должен
+  не отдаёт, фильтр по ним не сработает. Пользователь должен
   заранее открыть/запустить бота, иначе
   `sendMessage` вернёт ошибку, а job уйдёт в retry → failed (видно в `jobs`).
 - Exactly-once не гарантируется: crash между `sendMessage` и записью состояния

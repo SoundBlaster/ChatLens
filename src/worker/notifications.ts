@@ -39,12 +39,24 @@ export async function processNextNotification(
 ): Promise<NotificationOutcome> {
   const clock = options.now ?? ((): Date => new Date());
   const leaseMs = options.leaseMs ?? 60_000;
-  const maxAttempts = options.maxAttempts ?? 3;
+  const maxAttempts = options.maxAttempts ?? 5;
   const log = options.log ?? ((): void => undefined);
 
   const job = await options.repo.leaseNotification(clock(), leaseMs);
   if (!job) return "idle";
   const at = clock();
+
+  const retryOrFail = async (reason: string): Promise<NotificationOutcome> => {
+    if (job.attempts >= maxAttempts) {
+      await options.repo.failJob(job.id, at);
+      log(`notification ${job.publicationId} -> failed: ${reason}`);
+      return "failed";
+    }
+    const delay = Math.min(60_000, 1000 * 2 ** job.attempts);
+    await options.repo.retryJob(job.id, new Date(at.getTime() + delay));
+    log(`notification ${job.publicationId} -> retry in ${delay}ms: ${reason}`);
+    return "retried";
+  };
 
   const board = await options.repo.getBoard(job.boardId);
   if (!board) {
@@ -77,9 +89,18 @@ export async function processNextNotification(
   }
 
   if (board.config.access !== "public") {
-    const status = options.membership
-      ? await options.membership.getStatusUncached(board.chatId, job.telegramUserId)
-      : null;
+    if (!options.membership) {
+      await options.repo.skipJob(job.id, at);
+      log(`notification ${job.publicationId} -> skipped (membership gateway missing)`);
+      return "skipped";
+    }
+    const status = await options.membership.getStatusUncached(
+      board.chatId,
+      job.telegramUserId,
+    );
+    if (status === null) {
+      return retryOrFail("membership check unavailable");
+    }
     if (!isMemberStatus(status)) {
       await options.repo.skipJob(job.id, at);
       log(`notification ${job.publicationId} -> skipped (membership revoked)`);
@@ -94,15 +115,7 @@ export async function processNextNotification(
     return "sent";
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (job.attempts >= maxAttempts) {
-      await options.repo.failJob(job.id, at);
-      log(`notification ${job.publicationId} -> failed: ${message}`);
-      return "failed";
-    }
-    const delay = Math.min(60_000, 1000 * 2 ** job.attempts);
-    await options.repo.retryJob(job.id, new Date(at.getTime() + delay));
-    log(`notification ${job.publicationId} -> retry in ${delay}ms: ${message}`);
-    return "retried";
+    return retryOrFail(message);
   }
 }
 

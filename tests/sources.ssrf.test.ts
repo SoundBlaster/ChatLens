@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GenericSourceAdapter } from "../src/sources/adapter.js";
 import {
+  fixedLookup,
   isPublicAddress,
   safeFetch,
   SsrfError,
@@ -22,6 +23,27 @@ function transport(
 }
 
 const PUBLIC: ResolvedAddress[] = [{ address: "93.184.216.34", family: 4 }];
+
+describe("fixedLookup", () => {
+  it("returns an address array when Node requests all addresses", () => {
+    let args: unknown[] = [];
+    fixedLookup("93.184.216.34", 4)("example.com", { all: true }, (...received) => {
+      args = received;
+    });
+    expect(args[0]).toBeNull();
+    expect(args[1]).toEqual([{ address: "93.184.216.34", family: 4 }]);
+  });
+
+  it("returns a single address otherwise", () => {
+    let args: unknown[] = [];
+    fixedLookup("93.184.216.34", 4)("example.com", { all: false }, (...received) => {
+      args = received;
+    });
+    expect(args[0]).toBeNull();
+    expect(args[1]).toBe("93.184.216.34");
+    expect(args[2]).toBe(4);
+  });
+});
 
 describe("isPublicAddress", () => {
   it("rejects private, loopback, link-local, CGNAT and reserved ranges", () => {
