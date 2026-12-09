@@ -12,16 +12,23 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `npm test` (`vitest run`) | 9 files, **58 passed** |
+| `npm test` (`vitest run`) | 18 files, **97 passed**, 9 PG skipped |
+| telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
+| real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
+| server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
+| public HTTPS | permanent `https://chatlens.specgraph.tech/` on 443 via the platform Caddy ingress: valid Let's Encrypt cert, `managed.specgraph.tech` still healthy. Ingress config patched with backups `/srv/0al/platform/deploy/hosted-managed/Caddyfile.bak.*` and `docker-compose.hosted-managed-production.example.yml.bak.*` |
+| hosting | Timeweb VPS in Russia (`46.229.214.241`). Mini App loads directly and via a USA VPN exit; some VPN exit countries block/do not resolve Russian IPs (not a server issue). Let's Encrypt cert copied into the ingress and synced daily by `/usr/local/bin/chatlens-cert-sync.sh` (cron `/etc/cron.d/chatlens-cert`). |
+| Mini App (Telegram iOS) | menu button and catalog work; `POST /v1/auth/telegram` 200, `listings` 200; fixed the pre-auth 401 race. Menu button now `https://chatlens.specgraph.tech/?board=…` |
+| `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
+| layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
-| `TEST_DATABASE_URL=... npm run test:pg` | 6 tests passed against a real `postgres:16-alpine` container |
+| `TEST_DATABASE_URL=... npm run test:pg` | 8 tests passed against a real `postgres:16-alpine` container |
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: domain.config 5, domain.url 5, domain.templates 4,
-domain.lifecycle 5, domain.auth 5, ingestion.extract 3, ingestion.process 6,
-storage (SQLite) 10, api 15 = 58 default; plus `storage.pg` 6 gated by
-`TEST_DATABASE_URL` (skipped by default).
+Test breakdown: domain 24, ingestion 9, storage (SQLite) 11, api 18,
+telegram 9, auth.session 4, api.session 5, sources 14, worker 3 = 97 default;
+plus `storage.pg` 9 gated by `TEST_DATABASE_URL` (skipped by default).
 
 No linter is configured yet; `tsc --noEmit` is the static gate. No commits were
 made (commit requires explicit authorization).
@@ -33,8 +40,10 @@ made (commit requires explicit authorization).
   `PATCH /v1/boards/:id` with `expectedVersion` (409 on stale), immutable
   `board_configs` history.
 - `CL-SPEC-0003 Access/identity`: initData HMAC + constant-time compare, stale
-  (`>300s`) and forged rejection; fake header-based membership for local mode;
-  board-scoped reads; no identity leak in catalog output.
+  (`>300s`) and forged rejection; bearer session issuance (HMAC token, TTL 1h)
+  from `/v1/auth/telegram`; member gate via `getChatMember` (cache 60s) and admin
+  gate via uncached read when `TELEGRAM_FAKE_AUTH=0`; local fake headers remain
+  the default; board-scoped reads; no identity leak in catalog output.
 - `CL-SPEC-0004 Ingestion`: UTF-16 URL entity extraction (text, text_link,
   caption_entities), HTTPS normalization (tracking stripped, semantic query
   kept, credentials/nonstandard ports rejected, domain allowlist), transactional
@@ -51,6 +60,30 @@ made (commit requires explicit authorization).
   publications, excluding the board secret; `POST /v1/boards/:id/import-bundle`
   imports it idempotently (synthetic deterministic message ids) into another
   board.
+- Board uniqueness: one Board per `(chat_id, topic_id)` enforced by a unique
+  index on both stores; a duplicate returns 409.
+- Typed catalog filters per template (product: category/condition/location/
+  currency/price range; vacancy: company/location/currency/seniority/remote/
+  salary range) with 422 on invalid or template-incompatible filters.
+- Admin `POST /v1/boards/:id/blocks` blocks an author; later occurrences are
+  dropped by ingestion.
+- Mini App (`web/`, React 19 + Vite): dev auth (Telegram initData when present,
+  otherwise header user id + admin toggle), catalog with search and typed
+  filters, pagination, favorites, mine, admin hide/approve. `npm run dev:web`
+  serves it on `:5174` with a proxy to the API.
+- Enrichment: generic `SourceAdapter` (Open Graph + JSON-LD → template Entity),
+  SSRF-safe fetch (HTTPS allowlist, DNS + every redirect validated, private/
+  loopback/link-local/reserved ranges rejected, 3 redirects / 10s / 1 MiB, no
+  cookies), `jobs` queue with lease (`FOR UPDATE SKIP LOCKED` in PostgreSQL,
+  transaction lease in SQLite), worker loop, enqueue on live ingest and import.
+  Enabled on the server (`ENRICHMENT_WORKER=1`). Real `hh.ru` enrichment returns
+  `unknown` (anti-bot/403) — expected, no bypass; catalog still shows `unknown`.
+- Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
+  `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
+  `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);
+  `TELEGRAM_FAKE_AUTH=1`) or real mode with bearer session + `getChatMember`
+  (`TELEGRAM_FAKE_AUTH=0`); `channel_post`/`edited_channel_post` are accepted by
+  ingestion. Tested with a fake HTTP transport and a fake membership checker.
 - Storage: `Repository` interface with `PgRepository` (PostgreSQL schema,
   migrations on startup, `SELECT ... FOR UPDATE` board lock for quota) and
   `SqliteRepository` fallback; factory picks PG when `DATABASE_URL` is set.
@@ -68,16 +101,30 @@ made (commit requires explicit authorization).
 `GET /v1/boards/:id/listings`,
 `GET /v1/boards/:id/mine`,
 `GET/PUT/DELETE /v1/boards/:id/favorites[/:listingId]`,
+`POST /v1/boards/:id/blocks`,
 `POST /v1/boards/:id/listings/:listingId/hide|approve`.
+
+## Priority
+
+Done: real Telegram access (session + `getChatMember`), permanent HTTPS
+`https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync.
+
+Next:
+1. Subscriptions / outbox.
+2. Webhook (optional; polling works) and browser e2e (Playwright).
+3. **Billing / entitlement — last (explicit decision).**
+
+Current operational nuances: `docs/OPERATIONS.md`.
 
 ## Not implemented yet
 
-- Job queue / worker leasing (`SKIP LOCKED`), asynchronous enrichment.
-- Real `getChatMember` membership, session store, `chat_member` invalidation,
-  per-bot webhook secret verification.
-- Source enrichment adapters + SSRF-safe fetch; `source_status` stays `unknown`.
+- Automated browser e2e for both templates (Playwright browsers not installed);
+  the Mini App builds and was smoke-checked against a live demo board.
+- Real Telegram webhook (polling is used instead) and browser e2e.
 - Subscriptions/outbox/bot delivery, Stars billing/entitlement, rate limiting,
-  CSRF, real Telegram integration.
+  CSRF.
+- Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` currently
+  returns `unknown` (anti-bot), so cards keep the message title.
 - A true concurrent multi-process quota race test is not run; Postgres uses a
   board-row lock, SQLite uses a single connection.
 

@@ -2,9 +2,9 @@ id: CL-SPEC-0003
 title: 'ChatLens — Access, Identity and Tenant Isolation'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
-status: outlined
-maturity: 0.4
+updated_at: '2026-12-09T16:00:00Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -24,6 +24,9 @@ acceptance:
 - A revoked administrator loses protected operations after chat_member invalidation.
 - A request for a Board the caller cannot access returns an error that does not reveal whether the Board exists.
 - No public endpoint returns Telegram identity, author_key or message links.
+- A valid initData exchange issues a short-lived bearer session, and invalid or expired sessions are rejected.
+- Membership is checked with getChatMember and fails closed when Telegram errors.
+- Administrator writes use an uncached getChatMember read.
 acceptance_evidence:
 - criterion: 'Forged, tampered and stale initData are rejected.'
   evidence: >-
@@ -38,6 +41,21 @@ acceptance_evidence:
   evidence: >-
     tests/api.test.ts `ingests a webhook and lists it without leaking identity`
     asserts catalog items expose no authorKey, messageId or chatId.
+- criterion: 'A valid initData exchange issues a short-lived bearer session, and invalid or expired sessions are rejected.'
+  evidence: >-
+    tests/api.session.test.ts `returns a bearer token from initData` and
+    `rejects an invalid bearer token`; tests/auth.session.test.ts rejects
+    tampered, expired and foreign-secret tokens.
+- criterion: 'Membership is checked with getChatMember and fails closed when Telegram errors.'
+  evidence: >-
+    tests/api.session.test.ts `denies a non-member via getChatMember`;
+    tests/telegram.membership.test.ts `fails closed on Telegram errors` returns
+    null when getChatMember throws.
+- criterion: 'Administrator writes use an uncached getChatMember read.'
+  evidence: >-
+    tests/telegram.membership.test.ts `bypasses the cache for administrator writes`;
+    tests/api.session.test.ts `creates a board for verified admins and denies plain
+    members`.
 specification:
   objective: >-
     Establish who may act on a Board, how Telegram identity is verified, and how

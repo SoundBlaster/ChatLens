@@ -1,0 +1,98 @@
+name: chatlens-prod
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chatlens
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-chatlens}"
+      POSTGRES_DB: chatlens
+    volumes:
+      - chatlens-prod-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatlens -d chatlens"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: chatlens-api:prod
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      DATABASE_URL: "postgres://chatlens:${POSTGRES_PASSWORD:-chatlens}@db:5432/chatlens"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_WEBHOOK_SECRET: "${TELEGRAM_WEBHOOK_SECRET:-}"
+      TELEGRAM_MODE: "${TELEGRAM_MODE:-off}"
+      TELEGRAM_INSTANCE: "${TELEGRAM_INSTANCE:-default}"
+      TELEGRAM_FAKE_AUTH: "${TELEGRAM_FAKE_AUTH:-0}"
+      SESSION_SECRET: "${SESSION_SECRET:?set SESSION_SECRET in .env}"
+      ENRICHMENT_WORKER: "${ENRICHMENT_WORKER:-1}"
+      NODE_OPTIONS: "--dns-result-order=ipv4first"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        VITE_DEFAULT_BOARD: "${CHATLENS_DEFAULT_BOARD:-}"
+    image: chatlens-web:prod
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8088}:80"
+    depends_on:
+      - api
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    ports:
+      - "80:80"
+      - "8443:8443"
+    environment:
+      CHATLENS_DOMAIN: "${CHATLENS_DOMAIN:-chatlens.specgraph.tech}"
+      ACME_EMAIL: "${ACME_EMAIL:-egor.merkushev@yandex.ru}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - chatlens-caddy-data:/data
+      - chatlens-caddy-config:/config
+    depends_on:
+      - web
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  chatlens-prod-pg:
+  chatlens-caddy-data:
+  chatlens-caddy-config:

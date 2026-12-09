@@ -93,6 +93,8 @@ export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   edited_message?: TelegramMessage;
+  channel_post?: TelegramMessage;
+  edited_channel_post?: TelegramMessage;
 }
 
 export interface ImportRecord {
@@ -101,4 +103,19 @@ export interface ImportRecord {
   authorId?: string | number;
   urls: string[];
   titleHint?: string;
+}
+
+export interface CatalogFilters {
+  q?: string;
+  category?: string;
+  condition?: string;
+  location?: string;
+  currency?: string;
+  company?: string;
+  seniority?: string;
+  remote?: boolean;
+  priceMin?: number;
+  priceMax?: number;
+  salaryMin?: number;
+  salaryMax?: number;
 }

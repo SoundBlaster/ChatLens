@@ -4,6 +4,9 @@ Local, Telegram-free implementation of the ChatLens core pipeline: a Telegram
 community becomes a Board, fake webhook updates become Publications, and the
 catalog exposes Listings. No real Telegram calls are made.
 
+Operational nuances (VPN/proxy, Telegram polling, data quirks, ports):
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
+
 ## Run
 
 ```sh
@@ -40,6 +43,50 @@ curl -s -X POST localhost:3000/v1/telegram/webhook/bot \
 # 3. read the catalog as a member
 curl -s localhost:3000/v1/boards/<boardId>/listings -H 'x-telegram-user-id: 42'
 ```
+
+## Mini App (web)
+
+```sh
+npm install --prefix web
+npm run dev:web      # http://127.0.0.1:5174, proxies /v1 to the API on :3000
+npm run build:web    # static build in web/dist
+```
+
+Open `http://127.0.0.1:5174/?board=<boardId>` (or set the board id in the UI).
+For local development set a Telegram user id and the `admin` toggle; inside a
+real Telegram WebApp the `initData` is exchanged at `/v1/auth/telegram`.
+
+### Layout checks
+
+`web/scripts/screenshots.sh "http://127.0.0.1:5174/?board=<boardId>"` captures
+234/312/375/768px screenshots with headless Chromium in Docker (no browser
+install on the host) into `/tmp/chatlens-shots`. Override widths with
+`WIDTHS="234 312"`. This is how narrow Telegram viewports are checked.
+
+## Real Telegram (local, polling)
+
+1. In BotFather: `/newbot`, then `/setprivacy` → Disable, and add the bot as an
+   admin of a test group.
+2. Put the token in `.env` (gitignored): `TELEGRAM_BOT_TOKEN=...`,
+   `TELEGRAM_MODE=polling`, `TELEGRAM_INSTANCE=default`.
+3. Find the group `chat_id` (e.g. via `getUpdates`) and create a Board with that
+   `source.chat_id`.
+4. Run `npm run dev` (SQLite) or `docker compose up -d --build` (PostgreSQL;
+   compose reads `.env`).
+
+If Telegram is only reachable through a local HTTP proxy (e.g. Happ), run the
+polling process on the host with the proxy env:
+
+```sh
+HTTPS_PROXY=http://127.0.0.1:10809 scripts/telegram-poll.sh
+```
+
+This writes to PostgreSQL on `127.0.0.1:5433` (the compose db port) and serves
+its own API on `:3001`.
+
+Polling calls `deleteWebhook` first. Group messages with a real `from` become
+active under automatic moderation; channel posts have no author and are stored
+as `pending` (quarantine), so they need an admin approve.
 
 ## Docker (local, PostgreSQL)
 

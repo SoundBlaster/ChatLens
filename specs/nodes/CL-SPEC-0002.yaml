@@ -2,9 +2,9 @@ id: CL-SPEC-0002
 title: 'ChatLens — Board and Configuration'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
-status: outlined
-maturity: 0.4
+updated_at: '2026-12-09T16:00:00Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -25,6 +25,7 @@ acceptance:
 - A configuration change produces a new immutable BoardConfig version.
 - Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.
 - A revoked administrator and an operation aimed at the wrong topic are denied.
+- A second Board for the same chat/topic is rejected with a conflict.
 acceptance_evidence:
 - criterion: 'An ordinary member cannot create a Board for the Community.'
   evidence: >-
@@ -42,6 +43,11 @@ acceptance_evidence:
     PATCHes with expectedVersion 1, gets version 2, and a second PATCH with
     expectedVersion 1 is rejected with 409; the previous config row stays in
     board_configs.
+- criterion: 'A second Board for the same chat/topic is rejected with a conflict.'
+  evidence: >-
+    tests/api.test.ts `rejects a second board for the same chat/topic` returns 409;
+    tests/storage.pg.test.ts `rejects a second board for the same chat/topic`
+    expects BoardExistsError on PostgreSQL.
 specification:
   objective: >-
     Define how a Community becomes a Board through a verified Administrator and a

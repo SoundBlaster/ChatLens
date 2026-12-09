@@ -34,8 +34,10 @@ export async function processUpdate(
   update: TelegramUpdate,
   now: Date,
 ): Promise<IngestResult> {
-  const edited = update.edited_message !== undefined;
-  const message = update.edited_message ?? update.message;
+  const edited =
+    update.edited_message !== undefined || update.edited_channel_post !== undefined;
+  const message =
+    update.edited_message ?? update.message ?? update.edited_channel_post ?? update.channel_post;
   if (!message) return NO_MATCH;
 
   const chatId = String(message.chat.id);
@@ -82,8 +84,17 @@ export async function processUpdate(
       entity,
       now,
     });
-    if (outcome.status === "inserted") inserted += 1;
-    else if (outcome.status === "duplicate") duplicates += 1;
+    if (outcome.status === "inserted") {
+      inserted += 1;
+      if (outcome.id) {
+        await repo.enqueueEnrichment({
+          boardId: board.id,
+          publicationId: outcome.id,
+          url: canonicalUrl,
+          now,
+        });
+      }
+    } else if (outcome.status === "duplicate") duplicates += 1;
     else skipped += 1;
   }
 

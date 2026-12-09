@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { SessionService } from "../auth/session.js";
 import { InitDataError, verifyInitData } from "../domain/auth.js";
 import { authorKey } from "../domain/author.js";
 import { ConfigError, validateConfig } from "../domain/config.js";
+import { FilterError, parseCatalogFilters } from "../domain/filters.js";
 import { normalizeEntity } from "../domain/templates.js";
 import type {
   Board,
@@ -19,11 +21,22 @@ import type {
   Listing,
   Repository,
 } from "../storage/repository.js";
+import { BoardExistsError } from "../storage/repository.js";
+import type { ChatMemberStatus } from "../telegram/api.js";
+import { isAdminStatus, isMemberStatus } from "../telegram/membership.js";
+
+export interface MembershipChecker {
+  getStatus(chatId: string, userId: string | number): Promise<ChatMemberStatus | null>;
+  getStatusUncached(chatId: string, userId: string | number): Promise<ChatMemberStatus | null>;
+}
 
 export interface AppOptions {
   repo: Repository;
   webhookSecret: string;
   botToken?: string;
+  sessionSecret?: string;
+  fakeAuth?: boolean;
+  membership?: MembershipChecker;
   now?: () => Date;
   logger?: boolean;
 }
@@ -113,14 +126,41 @@ function parseBundlePublications(
   return { records, skipped };
 }
 
-function isMember(request: FastifyRequest, board: Board): boolean {
-  if (board.config.access === "public") return true;
-  return header(request, "x-telegram-user-id") !== null;
-}
-
 export function buildApp(options: AppOptions): FastifyInstance {
   const now = options.now ?? ((): Date => new Date());
   const app = Fastify({ logger: options.logger ?? false });
+  const fakeAuth = options.fakeAuth !== false;
+  const session = options.sessionSecret ? new SessionService(options.sessionSecret) : undefined;
+
+  const resolveUser = (request: FastifyRequest): string | null => {
+    const authorization = header(request, "authorization");
+    if (authorization && authorization.toLowerCase().startsWith("bearer ")) {
+      if (!session) return null;
+      const userId = session.verify(authorization.slice(7).trim());
+      return userId === null ? null : String(userId);
+    }
+    if (fakeAuth) return header(request, "x-telegram-user-id");
+    return null;
+  };
+
+  const ensureMember = async (request: FastifyRequest, board: Board): Promise<string | null> => {
+    const userId = resolveUser(request);
+    if (userId === null) return null;
+    if (board.config.access === "public") return userId;
+    if (fakeAuth) return userId;
+    if (!options.membership) return null;
+    const status = await options.membership.getStatus(board.chatId, userId);
+    return isMemberStatus(status) ? userId : null;
+  };
+
+  const ensureAdmin = async (request: FastifyRequest, chatId: string): Promise<boolean> => {
+    if (fakeAuth && header(request, "x-fake-admin") === "1") return true;
+    const userId = resolveUser(request);
+    if (userId === null) return false;
+    if (!options.membership) return false;
+    const status = await options.membership.getStatusUncached(chatId, userId);
+    return isAdminStatus(status);
+  };
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ConfigError) {
@@ -148,7 +188,17 @@ export function buildApp(options: AppOptions): FastifyInstance {
     }
     try {
       const result = verifyInitData(body.initData, options.botToken, now());
-      return { userId: result.user?.id ?? null, authDate: result.authDate.toISOString() };
+      const userId = result.user?.id ?? null;
+      if (session && userId !== null) {
+        const issued = session.issue(userId);
+        return {
+          userId,
+          authDate: result.authDate.toISOString(),
+          token: issued.token,
+          expiresAt: issued.expiresAt,
+        };
+      }
+      return { userId, authDate: result.authDate.toISOString() };
     } catch (error) {
       if (error instanceof InitDataError) {
         return fail(reply, 401, "unauthorized", error.message);
@@ -158,16 +208,24 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.post("/v1/boards", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
-    }
     const body = request.body as { config?: unknown } | undefined;
     const config = validateConfig(body?.config);
-    const board = await options.repo.createBoard({
-      config,
-      secret: randomBytes(24).toString("hex"),
-      now: now().toISOString(),
-    });
+    if (!(await ensureAdmin(request, String(config.source.chat_id)))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    let board;
+    try {
+      board = await options.repo.createBoard({
+        config,
+        secret: randomBytes(24).toString("hex"),
+        now: now().toISOString(),
+      });
+    } catch (error) {
+      if (error instanceof BoardExistsError) {
+        return fail(reply, 409, "conflict", "Board already exists for this chat/topic");
+      }
+      throw error;
+    }
     return reply.code(201).send({ boardId: board.id, version: board.configVersion });
   });
 
@@ -186,10 +244,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.patch("/v1/boards/:id", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
+    const boardId = (request.params as { id: string }).id;
+    const existing = await options.repo.getBoard(boardId);
+    if (!existing) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, existing.chatId))) {
       return fail(reply, 403, "forbidden", "Administrator verification is required");
     }
-    const boardId = (request.params as { id: string }).id;
     const body = request.body as { expectedVersion?: unknown; config?: unknown } | undefined;
     if (typeof body?.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
       return fail(reply, 422, "invalid_input", "expectedVersion is required");
@@ -223,11 +283,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.post("/v1/boards/:id/import", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
-    }
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, board.chatId))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
     const body = request.body as { records?: unknown } | undefined;
     if (!Array.isArray(body?.records) || body.records.length > 500) {
       return fail(reply, 422, "invalid_input", "records must be an array of at most 500 items");
@@ -237,11 +297,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.get("/v1/boards/:id/export", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
-    }
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, board.chatId))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
     const publications = await options.repo.listAllPublications(board.id);
     return {
       bundle_schema_version: 1,
@@ -265,11 +325,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.post("/v1/boards/:id/import-bundle", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
-    }
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, board.chatId))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
     const bundle = request.body as Record<string, unknown> | undefined;
     if (!bundle || bundle["bundle_schema_version"] !== 1) {
       return fail(reply, 422, "invalid_bundle", "bundle_schema_version 1 is required");
@@ -285,25 +345,34 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.get("/v1/boards/:id/listings", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    if (!isMember(request, board)) {
+    if ((await ensureMember(request, board)) === null) {
       return fail(reply, 401, "unauthorized", "Membership is required");
     }
-    const query = request.query as { q?: string; limit?: string; cursor?: string };
+    const query = request.query as Record<string, unknown>;
     let cursor: CatalogCursor | null = null;
-    if (query.cursor) {
-      cursor = decodeCursor(query.cursor);
+    if (typeof query["cursor"] === "string" && query["cursor"]) {
+      cursor = decodeCursor(query["cursor"]);
       if (!cursor) return fail(reply, 422, "invalid_cursor", "Invalid cursor");
     }
-    const limit = query.limit ? Number(query.limit) : 20;
+    const limit = typeof query["limit"] === "string" ? Number(query["limit"]) : 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       return fail(reply, 422, "invalid_limit", "limit must be between 1 and 100");
+    }
+    let filters;
+    try {
+      filters = parseCatalogFilters(board.config.entity_schema, query);
+    } catch (error) {
+      if (error instanceof FilterError) {
+        return fail(reply, 422, "invalid_filter", error.message);
+      }
+      throw error;
     }
     const result = await options.repo.listCatalog({
       boardId: board.id,
       now: now(),
       limit,
       cursor,
-      ...(query.q ? { q: query.q } : {}),
+      filters,
     });
     return {
       items: result.items.map(publicListing),
@@ -314,7 +383,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.get("/v1/boards/:id/mine", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = header(request, "x-telegram-user-id");
+    const userId = await ensureMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const items = await options.repo.listMine(board.id, authorKey(board.secret, userId), now());
     return { items: items.map(publicListing) };
@@ -323,7 +392,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.get("/v1/boards/:id/favorites", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = header(request, "x-telegram-user-id");
+    const userId = await ensureMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const items = await options.repo.listFavorites(board.id, userId, now());
     return { items: items.map(publicListing) };
@@ -332,7 +401,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.put("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = header(request, "x-telegram-user-id");
+    const userId = await ensureMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const { listingId } = request.params as { listingId: string };
     const ok = await options.repo.addFavorite(board.id, userId, listingId);
@@ -343,7 +412,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.delete("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = header(request, "x-telegram-user-id");
+    const userId = await ensureMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const { listingId } = request.params as { listingId: string };
     await options.repo.removeFavorite(board.id, userId, listingId);
@@ -356,25 +425,40 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { listingId } = request.params as { listingId: string };
     const publication = await options.repo.getPublication(board.id, listingId);
     if (!publication) return fail(reply, 404, "not_found", "Listing not found");
-    const userId = header(request, "x-telegram-user-id");
-    const admin = header(request, "x-fake-admin") === "1";
-    const owned = userId !== null && publication.authorKey === authorKey(board.secret, userId);
+    const actor = resolveUser(request);
+    const admin = await ensureAdmin(request, board.chatId);
+    const owned = actor !== null && publication.authorKey === authorKey(board.secret, actor);
     if (!admin && !owned) return fail(reply, 403, "forbidden", "Only the author or an admin may hide it");
     await options.repo.setVisibility(board.id, listingId, "hidden");
     return { id: listingId, visibility: "hidden" };
   });
 
   app.post("/v1/boards/:id/listings/:listingId/approve", async (request, reply) => {
-    if (header(request, "x-fake-admin") !== "1") {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
-    }
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, board.chatId))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
     const { listingId } = request.params as { listingId: string };
     const publication = await options.repo.getPublication(board.id, listingId);
     if (!publication) return fail(reply, 404, "not_found", "Listing not found");
     await options.repo.setVisibility(board.id, listingId, "active");
     return { id: listingId, visibility: "active" };
+  });
+
+  app.post("/v1/boards/:id/blocks", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensureAdmin(request, board.chatId))) {
+      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    }
+    const body = request.body as { telegramUserId?: unknown } | undefined;
+    const userId = body?.telegramUserId;
+    if (typeof userId !== "string" && typeof userId !== "number") {
+      return fail(reply, 422, "invalid_input", "telegramUserId is required");
+    }
+    await options.repo.blockAuthor(board.id, authorKey(board.secret, userId));
+    return reply.code(204).send();
   });
 
   return app;

@@ -6,6 +6,8 @@ import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../do
 import type {
   CatalogCursor,
   CreateBoardInput,
+  EnqueueEnrichmentInput,
+  EnrichmentJob,
   ImportedPublication,
   ListCatalogInput,
   ListCatalogResult,
@@ -14,6 +16,7 @@ import type {
   Repository,
   UpsertOutcome,
 } from "./repository.js";
+import { BoardExistsError } from "./repository.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS boards (
@@ -26,6 +29,9 @@ CREATE TABLE IF NOT EXISTS boards (
   billing_state text NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS boards_chat_topic
+  ON boards (chat_id, COALESCE(topic_id, ''));
 
 CREATE TABLE IF NOT EXISTS board_configs (
   board_id uuid NOT NULL REFERENCES boards(id),
@@ -79,6 +85,21 @@ CREATE TABLE IF NOT EXISTS board_blocks (
   author_key text NOT NULL,
   UNIQUE (board_id, author_key)
 );
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id uuid PRIMARY KEY,
+  kind text NOT NULL,
+  dedupe_key text NOT NULL UNIQUE,
+  payload jsonb NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  run_at timestamptz NOT NULL,
+  lease_until timestamptz,
+  state text NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS jobs_lease ON jobs (kind, state, run_at);
 `;
 
 const nodeRequire = createRequire(import.meta.url);
@@ -160,16 +181,23 @@ export class PgRepository implements Repository {
     const id = randomUUID();
     const config = input.config;
     const topicId = config.source.topic_id ?? null;
-    await this.transaction(async (client) => {
-      await client.query(
-        "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-        [id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now],
-      );
-      await client.query(
-        "INSERT INTO board_configs (board_id, version, config, created_at) VALUES ($1,$2,$3,$4)",
-        [id, 1, JSON.stringify(config), input.now],
-      );
-    });
+    try {
+      await this.transaction(async (client) => {
+        await client.query(
+          "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+          [id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now],
+        );
+        await client.query(
+          "INSERT INTO board_configs (board_id, version, config, created_at) VALUES ($1,$2,$3,$4)",
+          [id, 1, JSON.stringify(config), input.now],
+        );
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && (error as { code?: string }).code === "23505") {
+        throw new BoardExistsError();
+      }
+      throw error;
+    }
     return {
       id,
       chatId: config.source.chat_id,
@@ -338,28 +366,63 @@ export class PgRepository implements Repository {
   }
 
   async listCatalog(input: ListCatalogInput): Promise<ListCatalogResult> {
+    const filters = input.filters ?? {};
     const params: unknown[] = [input.boardId, input.now.toISOString()];
-    let qClause = "";
-    if (input.q && input.q.trim()) {
-      params.push(`%${input.q.trim()}%`);
-      qClause = ` AND (canonical_url ILIKE $${params.length} OR entity::text ILIKE $${params.length})`;
+    const clauses: string[] = ["rn = 1"];
+    const nextParam = (value: unknown): string => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+
+    if (filters.q) {
+      const like = nextParam(`%${filters.q}%`);
+      clauses.push(`(canonical_url ILIKE ${like} OR entity::text ILIKE ${like})`);
     }
-    let cursorClause = "";
+
+    const addString = (key: string, value: string | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`entity->>'${key}' = ${nextParam(value)}`);
+    };
+    const addMin = (key: string, value: number | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`(entity->>'${key}')::numeric >= ${nextParam(value)}`);
+    };
+    const addMax = (key: string, value: number | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`(entity->>'${key}')::numeric <= ${nextParam(value)}`);
+    };
+
+    addString("category", filters.category);
+    addString("condition", filters.condition);
+    addString("location", filters.location);
+    addString("currency", filters.currency);
+    addString("company", filters.company);
+    addString("seniority", filters.seniority);
+    addMin("price_amount", filters.priceMin);
+    addMax("price_amount", filters.priceMax);
+    addMin("salary_min", filters.salaryMin);
+    addMax("salary_max", filters.salaryMax);
+    if (filters.remote !== undefined) {
+      clauses.push(`(entity->>'remote')::boolean = ${nextParam(filters.remote)}`);
+    }
+
     if (input.cursor) {
-      params.push(input.cursor.sourceDate, input.cursor.id);
-      cursorClause = ` AND (source_date < $${params.length - 1} OR (source_date = $${params.length - 1} AND id < $${params.length}))`;
+      const date = nextParam(input.cursor.sourceDate);
+      const id = nextParam(input.cursor.id);
+      clauses.push(`(source_date < ${date} OR (source_date = ${date} AND id < ${id}))`);
     }
+
     const limit = Math.min(Math.max(input.limit, 1), 100);
-    params.push(limit + 1);
+    const limitParam = nextParam(limit + 1);
     const sql = `
       WITH ranked AS (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_url ORDER BY source_date DESC, message_id DESC, id DESC) AS rn
         FROM publications
-        WHERE board_id = $1 AND visibility = 'active' AND source_status <> 'unavailable' AND expires_at > $2${qClause}
+        WHERE board_id = $1 AND visibility = 'active' AND source_status <> 'unavailable' AND expires_at > $2
       )
-      SELECT * FROM ranked WHERE rn = 1${cursorClause}
+      SELECT * FROM ranked WHERE ${clauses.join(" AND ")}
       ORDER BY source_date DESC, id DESC
-      LIMIT $${params.length}
+      LIMIT ${limitParam}
     `;
     const result = await this.pool.query(sql, params);
     const items = result.rows.slice(0, limit).map(toListing);
@@ -435,6 +498,91 @@ export class PgRepository implements Repository {
       [visibility, new Date().toISOString(), boardId, id],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async enqueueEnrichment(input: EnqueueEnrichmentInput): Promise<void> {
+    const nowIso = input.now.toISOString();
+    await this.pool.query(
+      "INSERT INTO jobs (id, kind, dedupe_key, payload, attempts, run_at, lease_until, state, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (dedupe_key) DO NOTHING",
+      [
+        randomUUID(),
+        "enrichment",
+        `enrich:${input.publicationId}`,
+        JSON.stringify({
+          boardId: input.boardId,
+          publicationId: input.publicationId,
+          url: input.url,
+        }),
+        0,
+        nowIso,
+        null,
+        "pending",
+        nowIso,
+        nowIso,
+      ],
+    );
+  }
+
+  async leaseJob(now: Date, leaseMs: number): Promise<EnrichmentJob | null> {
+    const nowIso = now.toISOString();
+    const result = await this.pool.query(
+      `WITH next AS (
+         SELECT id FROM jobs
+         WHERE kind = 'enrichment' AND run_at <= $1
+           AND (state IN ('pending','retry') OR (state = 'running' AND (lease_until IS NULL OR lease_until < $1)))
+         ORDER BY run_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+       )
+       UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = $2, updated_at = $1
+       FROM next WHERE jobs.id = next.id
+       RETURNING jobs.*`,
+      [nowIso, new Date(now.getTime() + leaseMs).toISOString()],
+    );
+    if (!result.rowCount) return null;
+    const row = result.rows[0]!;
+    const payload = row["payload"] as { boardId: string; publicationId: string; url: string };
+    return {
+      id: String(row["id"]),
+      boardId: payload.boardId,
+      publicationId: payload.publicationId,
+      url: payload.url,
+      attempts: Number(row["attempts"]),
+    };
+  }
+
+  async completeJob(id: string, now: Date): Promise<void> {
+    await this.pool.query(
+      "UPDATE jobs SET state = 'done', lease_until = NULL, updated_at = $1 WHERE id = $2",
+      [now.toISOString(), id],
+    );
+  }
+
+  async retryJob(id: string, runAt: Date): Promise<void> {
+    await this.pool.query(
+      "UPDATE jobs SET state = 'retry', run_at = $1, lease_until = NULL, updated_at = $2 WHERE id = $3",
+      [runAt.toISOString(), new Date().toISOString(), id],
+    );
+  }
+
+  async failJob(id: string, now: Date): Promise<void> {
+    await this.pool.query(
+      "UPDATE jobs SET state = 'failed', lease_until = NULL, updated_at = $1 WHERE id = $2",
+      [now.toISOString(), id],
+    );
+  }
+
+  async updatePublicationSource(
+    boardId: string,
+    publicationId: string,
+    entity: Entity,
+    sourceStatus: SourceStatus,
+    now: Date,
+  ): Promise<void> {
+    await this.pool.query(
+      "UPDATE publications SET entity = $1, source_status = $2, updated_at = $3 WHERE board_id = $4 AND id = $5",
+      [JSON.stringify(entity), sourceStatus, now.toISOString(), boardId, publicationId],
+    );
   }
 
   async addFavorite(

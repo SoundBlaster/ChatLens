@@ -1,0 +1,408 @@
+import { useEffect, useState } from "react";
+import type { JSX } from "react";
+import { api, authHeaders } from "./api";
+import type { BoardInfo, Listing, ListingsPage, Template } from "./types";
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: {
+        initData?: string;
+        ready?: () => void;
+        expand?: () => void;
+      };
+    };
+  }
+}
+
+type Tab = "catalog" | "favorites" | "mine";
+
+const PRODUCT_FIELDS: ReadonlyArray<readonly [string, string]> = [
+  ["category", "Категория"],
+  ["condition", "Состояние"],
+  ["location", "Локация"],
+  ["currency", "Валюта"],
+  ["price_min", "Цена от"],
+  ["price_max", "Цена до"],
+];
+
+const VACANCY_FIELDS: ReadonlyArray<readonly [string, string]> = [
+  ["company", "Компания"],
+  ["location", "Локация"],
+  ["currency", "Валюта"],
+  ["seniority", "Уровень"],
+  ["salary_min", "Зарплата от"],
+  ["salary_max", "Зарплата до"],
+];
+
+function asText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+function entityRows(entity: Record<string, unknown>, template: Template): Array<[string, string]> {
+  const rows: Array<[string, string]> = [];
+  const push = (label: string, value: string | null): void => {
+    if (value) rows.push([label, value]);
+  };
+  if (template === "product_v1") {
+    const price = asNumber(entity["price_amount"]);
+    const currency = asText(entity["currency"]);
+    if (price !== null) push("Цена", `${price}${currency ? ` ${currency}` : ""}`);
+    push("Категория", asText(entity["category"]));
+    push("Состояние", asText(entity["condition"]));
+    push("Локация", asText(entity["location"]));
+  } else {
+    push("Компания", asText(entity["company"]));
+    const min = asNumber(entity["salary_min"]);
+    const max = asNumber(entity["salary_max"]);
+    const currency = asText(entity["currency"]);
+    if (min !== null || max !== null) {
+      const range = `${min ?? "…"}–${max ?? "…"}${currency ? ` ${currency}` : ""}`;
+      push("Зарплата", range);
+    }
+    const remote = entity["remote"];
+    if (typeof remote === "boolean") push("Удалённо", remote ? "да" : "нет");
+    push("Уровень", asText(entity["seniority"]));
+    push("Локация", asText(entity["location"]));
+    const skills = entity["skills"];
+    if (Array.isArray(skills) && skills.length > 0) push("Навыки", skills.join(", "));
+  }
+  return rows;
+}
+
+function ListingCard({
+  item,
+  template,
+  admin,
+  onHide,
+  onApprove,
+}: {
+  item: Listing;
+  template: Template;
+  admin: boolean;
+  onHide: (item: Listing) => void;
+  onApprove: (item: Listing) => void;
+}): JSX.Element {
+  const title = asText(item.entity["title"]) ?? hostOf(item.canonicalUrl);
+  const rows = entityRows(item.entity, template);
+  return (
+    <article className="card">
+      <header className="card__head">
+        <h3>{title}</h3>
+        <span className={`badge badge--${item.visibility}`}>{item.visibility}</span>
+      </header>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <footer className="card__foot">
+        <a href={item.canonicalUrl} target="_blank" rel="noreferrer noopener">
+          {hostOf(item.canonicalUrl)} ↗
+        </a>
+        <time dateTime={item.sourceDate}>
+          {new Date(item.sourceDate).toLocaleDateString("ru-RU")}
+        </time>
+        {admin ? (
+          <span className="card__admin">
+            <button type="button" onClick={() => onHide(item)}>
+              Скрыть
+            </button>
+            <button type="button" onClick={() => onApprove(item)}>
+              Одобрить
+            </button>
+          </span>
+        ) : null}
+      </footer>
+    </article>
+  );
+}
+
+export default function App(): JSX.Element {
+  const query = new URLSearchParams(window.location.search);
+  const defaultBoard = (import.meta.env.VITE_DEFAULT_BOARD as string | undefined) ?? "";
+  const [boardId, setBoardId] = useState(
+    () => query.get("board") ?? localStorage.getItem("chatlens.board") ?? defaultBoard,
+  );
+  const [boardDraft, setBoardDraft] = useState(boardId);
+  const [userId, setUserId] = useState(() => localStorage.getItem("chatlens.user") ?? "42");
+  const [admin, setAdmin] = useState(() => localStorage.getItem("chatlens.admin") === "1");
+  const [token, setToken] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("catalog");
+  const [board, setBoard] = useState<BoardInfo | null>(null);
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [items, setItems] = useState<Listing[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authFailed, setAuthFailed] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem("chatlens.board", boardId);
+  }, [boardId]);
+  useEffect(() => {
+    localStorage.setItem("chatlens.user", userId);
+  }, [userId]);
+  useEffect(() => {
+    localStorage.setItem("chatlens.admin", admin ? "1" : "0");
+  }, [admin]);
+
+  useEffect(() => {
+    window.Telegram?.WebApp?.ready?.();
+    window.Telegram?.WebApp?.expand?.();
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const initData =
+      window.Telegram?.WebApp?.initData || hash.get("tgWebAppData") || "";
+    if (!initData) {
+      setAuthReady(true);
+      return;
+    }
+    let cancelled = false;
+    void api<{ userId: number | null; token?: string }>("/v1/auth/telegram", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ initData }),
+    })
+      .then((result) => {
+        if (cancelled) return;
+        if (result.userId !== null) setUserId(String(result.userId));
+        if (result.token) setToken(result.token);
+        setError(null);
+        setAuthReady(true);
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return;
+        setAuthFailed(true);
+        setAuthReady(true);
+        setError(cause instanceof Error ? cause.message : "Telegram auth failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!boardId) {
+      setBoard(null);
+      return;
+    }
+    let cancelled = false;
+    void api<BoardInfo>(`/v1/boards/${boardId}`)
+      .then((info) => {
+        if (!cancelled) {
+          setBoard(info);
+          setError(null);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setBoard(null);
+          setError(cause instanceof Error ? cause.message : "Board not found");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId]);
+
+  async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
+    if (!boardId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const headers = authHeaders(userId, admin, token);
+      if (tab === "catalog") {
+        const params = new URLSearchParams();
+        if (q.trim()) params.set("q", q.trim());
+        for (const [key, value] of Object.entries(filters)) {
+          if (value.trim() !== "") params.set(key, value.trim());
+        }
+        params.set("limit", "20");
+        if (mode === "more" && nextCursor) params.set("cursor", nextCursor);
+        const page = await api<ListingsPage>(`/v1/boards/${boardId}/listings?${params}`, {
+          headers,
+        });
+        setItems((current) => (mode === "more" ? [...current, ...page.items] : page.items));
+        setNextCursor(page.nextCursor);
+      } else {
+        const endpoint = tab === "favorites" ? "favorites" : "mine";
+        const data = await api<{ items: Listing[] }>(`/v1/boards/${boardId}/${endpoint}`, {
+          headers,
+        });
+        setItems(data.items);
+        setNextCursor(null);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Failed to load");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!authReady || authFailed) return;
+    void refreshLists("reset");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardId, tab, token, authReady, authFailed]);
+
+  function openBoard(): void {
+    const next = boardDraft.trim();
+    setBoardId(next);
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("board", next);
+    else url.searchParams.delete("board");
+    window.history.replaceState(null, "", url);
+  }
+
+  async function moderate(item: Listing, action: "hide" | "approve"): Promise<void> {
+    try {
+      await api(`/v1/boards/${boardId}/listings/${item.id}/${action}`, {
+        method: "POST",
+        headers: authHeaders(userId, true, token),
+      });
+      await refreshLists("reset");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Moderation failed");
+    }
+  }
+
+  const template = board?.entity_schema;
+  const fields = template === "product_v1" ? PRODUCT_FIELDS : VACANCY_FIELDS;
+
+  return (
+    <main className="app">
+      <header className="topbar">
+        <div>
+          <h1>ChatLens</h1>
+          <p>{board ? `${board.name} · ${board.entity_schema}` : "Локальное мини-приложение"}</p>
+        </div>
+        <div className="controls">
+          <input
+            aria-label="Board id"
+            placeholder="board id"
+            value={boardDraft}
+            onChange={(event) => setBoardDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") openBoard();
+            }}
+          />
+          <button type="button" onClick={openBoard}>
+            Открыть
+          </button>
+          <input
+            aria-label="Telegram user id"
+            placeholder="user id"
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+          />
+          <label className="adminToggle">
+            <input
+              type="checkbox"
+              checked={admin}
+              onChange={(event) => setAdmin(event.target.checked)}
+            />
+            admin
+          </label>
+        </div>
+      </header>
+
+      <nav className="tabs">
+        {(["catalog", "favorites", "mine"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={tab === value ? "tab tab--active" : "tab"}
+            onClick={() => setTab(value)}
+          >
+            {value === "catalog" ? "Каталог" : value === "favorites" ? "Избранное" : "Мои"}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "catalog" && board ? (
+        <section className="filters">
+          <input
+            aria-label="Search"
+            placeholder="Поиск…"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void refreshLists("reset");
+            }}
+          />
+          {fields.map(([key, label]) => (
+            <input
+              key={key}
+              aria-label={label}
+              placeholder={label}
+              value={filters[key] ?? ""}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, [key]: event.target.value }))
+              }
+            />
+          ))}
+          {template === "vacancy_v1" ? (
+            <select
+              aria-label="Удалённо"
+              value={filters["remote"] ?? ""}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, remote: event.target.value }))
+              }
+            >
+              <option value="">Удалённо: любое</option>
+              <option value="true">Удалённо: да</option>
+              <option value="false">Удалённо: нет</option>
+            </select>
+          ) : null}
+          <button type="button" onClick={() => void refreshLists("reset")}>
+            Применить
+          </button>
+        </section>
+      ) : null}
+
+      {error ? <p className="error">{error}</p> : null}
+      {!boardId ? <p className="hint">Укажи id доски и нажми «Открыть».</p> : null}
+      {loading ? <p className="hint">Загрузка…</p> : null}
+
+      <section className="grid">
+        {items.map((item) =>
+          template ? (
+            <ListingCard
+              key={item.id}
+              item={item}
+              template={template}
+              admin={admin}
+              onHide={(listing) => void moderate(listing, "hide")}
+              onApprove={(listing) => void moderate(listing, "approve")}
+            />
+          ) : null,
+        )}
+      </section>
+
+      {items.length === 0 && boardId && !loading ? <p className="hint">Пусто.</p> : null}
+
+      {tab === "catalog" && nextCursor ? (
+        <button type="button" className="more" onClick={() => void refreshLists("more")}>
+          Показать ещё
+        </button>
+      ) : null}
+    </main>
+  );
+}

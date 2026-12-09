@@ -8,7 +8,11 @@ export interface WebhookOutcome {
 }
 
 function minimalPayload(update: TelegramUpdate): Record<string, unknown> {
-  const message = update.edited_message ?? update.message;
+  const message =
+    update.edited_message ??
+    update.message ??
+    update.edited_channel_post ??
+    update.channel_post;
   return {
     update_id: update.update_id,
     chat_id: message ? String(message.chat.id) : null,

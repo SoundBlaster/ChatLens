@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "tsx watch src/server-entry.ts",
+    "dev:web": "npm run dev --prefix web",
+    "build:web": "npm run build --prefix web",
     "start": "node dist/server-entry.js",
     "build": "tsup src/server-entry.ts --format esm --target node22 --out-dir dist --clean",
     "typecheck": "tsc --noEmit",

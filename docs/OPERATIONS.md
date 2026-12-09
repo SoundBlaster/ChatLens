@@ -1,0 +1,168 @@
+# ChatLens — операционные нюансы (локальный стенд)
+
+Актуально на 2026-12-09. Описывает, как реально работает текущий стенд, включая
+известные шероховатости. Не является обещанием production-поведения.
+
+## 1. Что сейчас запущено (пример)
+
+| Компонент | Адрес | Примечание |
+|---|---|---|
+| `db` (postgres:16-alpine) | `127.0.0.1:5433` → 5432 | Docker volume `chatlens-pg` |
+| ChatLens API (compose) | `:3000` | `/health/ready` → `engine: postgres` |
+| Host-поллер Telegram | `:3001` | `TELEGRAM_MODE=polling`, пишет в тот же PG |
+| Mini App (Vite dev) | `:5174` | прокси `/v1`,`/health` → `:3000` |
+| Happ Plus proxy | `127.0.0.1:10808` SOCKS, `10809` HTTP | слушает только localhost |
+
+## 2. Сеть и VPN (Happ Plus)
+
+- Прямой доступ к `api.telegram.org` из Node/Docker нестабилен: маршрут через
+  `happ-xray`/TUN периодически даёт timeout. Рабочий путь — **локальный HTTP-прокси**:
+  ```
+  NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:10809 HTTP_PROXY=http://127.0.0.1:10809
+  ```
+  (`undici` предупреждает `EnvHttpProxyAgent is experimental` — это нормально).
+- SOCKS `10808` через `ALL_PROXY` не работает (`UND_ERR_CONNECT_TIMEOUT`).
+- Прокси слушает `127.0.0.1` → **контейнер до него не достанет**; поэтому реальный
+  Telegram-поллер запускается на хосте, а не в compose. Контейнерный egress к
+  Telegram может работать через TUN, но нестабилен — на него не рассчитываем.
+- `curl` на хосте не установлен; для проверок используйте `node`/`fetch`.
+
+## 3. Telegram-интеграция
+
+- Бот: `@ChatBoardsBot`; группа: `ChatBoards Group` (`chat_id -1005766606506`).
+- **Бот-админ группы получает все сообщения**; `setprivacy=Disable` для админа не
+  обязателен (нужен, если снять админку: `/setprivacy` → Disable → бот видит только
+  команды/реплаи).
+- Групповые сообщения с `from` → `active` (automatic moderation). Посты **канала**
+  (`channel_post`) не имеют автора → сохраняются как `pending` (карантин), нужен
+  `approve`.
+- Polling на старте вызывает `deleteWebhook`. Offset хранится **только в памяти**:
+  рестарт поллера → offset 0. Неподтверждённые апдейты могут прийти снова, но дубли
+  отсекаются таблицей `source_events`.
+- **Один потребитель `getUpdates`**: не запускайте второй поллер или ручной
+  `getUpdates` с продвинутым offset одновременно.
+- Семантика offset: `getUpdates` **без** offset не подтверждает апдейты; с
+  `offset = update_id+1` — подтверждает (Telegram забывает их).
+- **Порядок важен:** создайте доску под `chat_id` **до** запуска поллера. Если
+  поллер обработает сообщение без доски, событие запишется и offset уйдёт —
+  сообщение не попадёт в каталог.
+- `allowed_updates`: `message`, `edited_message`, `channel_post`,
+  `edited_channel_post`, `chat_member`.
+- Ограничения Bot API (не выдумывать): `getChatMember` для чужих пользователей
+  гарантирован, только если бот администратор; перечислить участников канала
+  нельзя — «доступ только участникам» для каналов ограничен.
+
+## 4. Запуск / остановка поллера
+
+```sh
+# .env: TELEGRAM_BOT_TOKEN=..., TELEGRAM_MODE=polling
+HTTPS_PROXY=http://127.0.0.1:10809 scripts/telegram-poll.sh
+
+# остановить (поллер слушает :3001)
+fuser -k 3001/tcp
+```
+
+- Скрипт: читает `.env`, пишет в PG на `127.0.0.1:5433` (порт compose `db`), поднимает
+  собственный API на `:3001`.
+- Логи в примере лежали в `/tmp/opencode/poller.log` (временный путь).
+- Сообщения, пришедшие пока поллер остановлен, Telegram хранит ~24ч и отдаст после
+  старта (offset 0), если они не были подтверждены.
+
+## 5. Доступ и авторизация
+
+- Локальный режим по умолчанию: заголовки `x-telegram-user-id` и `x-fake-admin: 1`
+  (`TELEGRAM_FAKE_AUTH=1`).
+- `/v1/auth/telegram` проверяет initData (HMAC, stale >300s) и при заданном
+  `SESSION_SECRET` выдаёт **bearer-токен** (HMAC, TTL 1 час) + `expiresAt`.
+- `TelegramMembershipGateway` (getChatMember) встроен в роуты: при
+  `TELEGRAM_FAKE_AUTH=0` членство проверяется через `getStatus` (кэш 60с), админские
+  операции — через `getStatusUncached` (fail-closed). При `TELEGRAM_FAKE_AUTH=1`
+  используются заголовки, сеть к Telegram для доступа не требуется.
+- `SESSION_SECRET` по умолчанию `local-dev-session-secret` — для чего-то кроме
+  локали задать свой.
+- Чтобы включить реальный доступ: `TELEGRAM_FAKE_AUTH=0` + `SESSION_SECRET`, клиент
+  получает токен из initData и шлёт `Authorization: Bearer …`. Для Mini App всё равно
+  нужен публичный HTTPS URL (см. §9).
+
+## 6. Поведение данных
+
+- Enrichment выполняется фоновым worker'ом (`ENRICHMENT_WORKER=1`): SourceAdapter
+  тянет Open Graph/JSON‑LD с разрешённых доменов через SSRF‑safe fetch и
+  обновляет `entity`/`source_status`. На сервере `hh.ru` сейчас отдаёт `unknown`
+  (анти‑бот/403) — это ожидаемо, без обхода; заголовок остаётся из message text.
+- `source_status`: 200 → available, 404/410 → unavailable, 403/429/timeout/5xx →
+  unknown; unavailable скрывается в каталоге.
+- TTL считается от `source_date` (дата сообщения), не от момента импорта.
+- Неизвестный автор → `pending`; квота учитывает active+pending и не истёкшие;
+  истёкшие квоту не расходуют.
+- Одна доска на `(chat_id, topic_id)` (уникальный индекс, повтор → 409).
+- Конфиг строгий и явный (дефолтов в API нет); документированные дефолты для демо:
+  TTL 30 дней, quota 5, `members`, `automatic`.
+- `author_key = HMAC(board_secret, telegram_id)`; секрет не переносится при
+  export/import → кросс-инстанс атрибуция автора ограничена.
+- Export не содержит секретов; `import-bundle` идемпотентен по `(url, source_date)`.
+
+## 7. Хранилище
+
+- `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
+  (`DATABASE_PATH`, поддерживается `:memory:`).
+- Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
+- Тесты: по умолчанию SQLite (**71 passed**, 8 PG skipped); Postgres отдельно:
+  `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`.
+- Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
+
+## 8. Docker
+
+- Compose подхватывает `.env`; прокинуты `TELEGRAM_MODE`, `TELEGRAM_INSTANCE`,
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`.
+- После изменения кода: `docker compose up -d --build`. Health: `/health/ready`.
+- Если текущий shell без группы `docker` — `sg docker -c "..."`; после `usermod`
+  нужен re-login (или `newgrp docker`).
+- `chatlens` контейнер `read_only`, `tmpfs /tmp`, БД в named volume.
+
+## 9. Web / Mini App
+
+- `npm run dev:web` → `:5174`; прокси на API `:3000` (`CHATLENS_API_PORT`).
+- Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
+  WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
+- **В Telegram мини-апп сейчас не открыть**: нужен публичный HTTPS URL (туннель/хостинг)
+  и меню-кнопка `web_app`; `http://127.0.0.1:5174` Telegram не примет.
+- Vite иногда отдаёт **устаревший CSS** (HMR miss) → перезапустить dev-сервер.
+- Скриншоты: `web/scripts/screenshots.sh "<url>"` (Chromium в Docker), смотреть PNG.
+  Обязательные ширины 234/312 перед «готово» (правило в AGENTS.md).
+- Уже исправлено: overflow на 234px (grid/tabs/controls) и обрезание бейджа на
+  длинных URL.
+
+## 10. Production deployment (Timeweb VPS, Russia)
+
+- Host `46.229.214.241` (Timeweb, SPb); domain `chatlens.specgraph.tech` with an A record at reg.ru.
+- ChatLens runs as compose project `chatlens-prod` (`db`, `api`, `web`) with
+  `TELEGRAM_FAKE_AUTH=0`, `TELEGRAM_MODE=polling`.
+- Public 443 is owned by the Platform Caddy ingress (`managed.specgraph.tech`). We added a
+  host site block `chatlens.specgraph.tech:8443` with a static Let's Encrypt cert and
+  `reverse_proxy chatlens-prod-web-1:80`, and attached the ingress to `chatlens-prod_default`.
+- Ingress config is patched; backups live next to it as `Caddyfile.bak.*` and
+  `docker-compose.hosted-managed-production.example.yml.bak.*`. Recreate with:
+  ```sh
+  docker compose -p platform-managed-production \
+    --env-file /etc/0al/hosted-managed-production.env \
+    -f /srv/0al/platform/docker-compose.hosted-managed-production.example.yml \
+    up -d --no-deps --force-recreate managed-operation-ingress
+  ```
+- Certificates: the host Caddy (`chatlens-prod-caddy`) renews via HTTP-01 on `:80`;
+  `/usr/local/bin/chatlens-cert-sync.sh` (daily cron `/etc/cron.d/chatlens-cert`) copies a
+  renewed cert/key into `/srv/0al/secrets` and restarts the ingress only when it changed.
+- VPN nuance: the server is in Russia; some VPN exit countries block or fail to resolve
+  Russian IPs. Use a USA exit or split-tunnel/bypass `*.specgraph.tech`; direct access works.
+- Rollback: restore the `.bak.*` Caddyfile + compose and recreate the ingress, then verify
+  `https://managed.specgraph.tech/v1/health`.
+
+## 11. Приоритет и известные пробелы
+
+Порядок работ: real access wiring (getChatMember + sessions) → webhook+tunnel+menu →
+enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing — последним**
+(явное решение).
+
+Ещё не сделано: проводка membership/sessions в роуты, webhook, обогащение, подписки,
+выплаты, rate limiting/CSRF, автоматизированный browser e2e (Playwright-браузеры не
+установлены; вёрстку проверяем скриншотами).

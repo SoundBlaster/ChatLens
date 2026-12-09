@@ -78,6 +78,14 @@ export async function importRecords(
       switch (outcome.status) {
         case "inserted":
           counters.published += 1;
+          if (outcome.id) {
+            await repo.enqueueEnrichment({
+              boardId: board.id,
+              publicationId: outcome.id,
+              url: canonicalUrl,
+              now,
+            });
+          }
           break;
         case "duplicate":
           counters.duplicates += 1;

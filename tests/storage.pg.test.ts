@@ -3,6 +3,7 @@ import { authorKey } from "../src/domain/author.js";
 import type { Board, BoardConfig } from "../src/domain/types.js";
 import { normalizeEntity } from "../src/domain/templates.js";
 import { PgRepository } from "../src/storage/pg.js";
+import { BoardExistsError } from "../src/storage/repository.js";
 import type { ImportedPublication, OccurrenceInput } from "../src/storage/repository.js";
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -168,5 +169,86 @@ describePg("PgRepository", () => {
       skipped: 1,
     });
     expect(await repo.listAllPublications(board.id)).toHaveLength(1);
+  });
+
+  it("rejects a second board for the same chat/topic", async () => {
+    const cfg = config();
+    await repo.createBoard({ config: cfg, secret: "a", now: NOW.toISOString() });
+    await expect(
+      repo.createBoard({ config: cfg, secret: "b", now: NOW.toISOString() }),
+    ).rejects.toBeInstanceOf(BoardExistsError);
+  });
+
+  it("applies typed product filters", async () => {
+    const cfg = config();
+    cfg.entity_schema = "product_v1";
+    const board = await repo.createBoard({ config: cfg, secret: "p", now: NOW.toISOString() });
+    const add = (messageId: number, url: string, entity: ReturnType<typeof normalizeEntity>) =>
+      repo.upsertOccurrence({
+        board,
+        chatId: board.chatId,
+        messageId,
+        canonicalUrl: url,
+        sourceDate: NOW.toISOString(),
+        authorKey: authorKey(board.secret, 1),
+        entity,
+        now: NOW,
+      });
+    await add(
+      1,
+      "https://example.com/a",
+      normalizeEntity("product_v1", { title: "A", category: "bikes", currency: "EUR", price_amount: 100 }),
+    );
+    await add(
+      2,
+      "https://example.com/b",
+      normalizeEntity("product_v1", { title: "B", category: "bikes", currency: "EUR", price_amount: 500 }),
+    );
+    await add(
+      3,
+      "https://example.com/c",
+      normalizeEntity("product_v1", { title: "C", category: "cars", currency: "USD", price_amount: 100 }),
+    );
+    const result = await repo.listCatalog({
+      boardId: board.id,
+      now: NOW,
+      limit: 10,
+      filters: { category: "bikes", currency: "EUR", priceMin: 200, priceMax: 600 },
+    });
+    expect(result.items.map((item) => item.canonicalUrl)).toEqual(["https://example.com/b"]);
+  });
+
+  it("leases enrichment jobs with SKIP LOCKED and updates the source", async () => {
+    const board = await boardWith();
+    const publication = await repo.upsertOccurrence(occurrence(board));
+    await repo.enqueueEnrichment({
+      boardId: board.id,
+      publicationId: publication.id!,
+      url: "https://example.com/job",
+      now: NOW,
+    });
+    await repo.enqueueEnrichment({
+      boardId: board.id,
+      publicationId: publication.id!,
+      url: "https://example.com/job",
+      now: NOW,
+    });
+
+    const job = await repo.leaseJob(NOW, 60_000);
+    expect(job?.publicationId).toBe(publication.id);
+    expect(await repo.leaseJob(NOW, 60_000)).toBeNull();
+
+    await repo.updatePublicationSource(
+      board.id,
+      publication.id!,
+      normalizeEntity("vacancy_v1", { company: "Acme" }),
+      "available",
+      NOW,
+    );
+    await repo.completeJob(job!.id, NOW);
+
+    const after = await repo.getPublication(board.id, publication.id!);
+    expect(after?.sourceStatus).toBe("available");
+    expect(after?.entity).toMatchObject({ company: "Acme" });
   });
 });

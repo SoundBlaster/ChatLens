@@ -179,4 +179,46 @@ describe("SqliteRepository", () => {
     );
     expect((await repo.listOccurrences(board.id, board.chatId, 1))[0]?.visibility).toBe("pending");
   });
+
+  it("applies typed product filters", async () => {
+    const repo = new SqliteRepository();
+    const cfg = config();
+    cfg.entity_schema = "product_v1";
+    cfg.source = { chat_id: "-2001", topic_id: null };
+    const board = await repo.createBoard({ config: cfg, secret: "p", now: NOW.toISOString() });
+    const add = (messageId: number, url: string, entity: ReturnType<typeof normalizeEntity>) =>
+      repo.upsertOccurrence({
+        board,
+        chatId: board.chatId,
+        messageId,
+        canonicalUrl: url,
+        sourceDate: NOW.toISOString(),
+        authorKey: authorKey(board.secret, 1),
+        entity,
+        now: NOW,
+      });
+    await add(
+      1,
+      "https://example.com/a",
+      normalizeEntity("product_v1", { title: "A", category: "bikes", currency: "EUR", price_amount: 100, condition: "used" }),
+    );
+    await add(
+      2,
+      "https://example.com/b",
+      normalizeEntity("product_v1", { title: "B", category: "bikes", currency: "EUR", price_amount: 500, condition: "new" }),
+    );
+    await add(
+      3,
+      "https://example.com/c",
+      normalizeEntity("product_v1", { title: "C", category: "cars", currency: "USD", price_amount: 100 }),
+    );
+
+    const result = await repo.listCatalog({
+      boardId: board.id,
+      now: NOW,
+      limit: 10,
+      filters: { category: "bikes", currency: "EUR", priceMin: 200, priceMax: 600 },
+    });
+    expect(result.items.map((item) => item.canonicalUrl)).toEqual(["https://example.com/b"]);
+  });
 });

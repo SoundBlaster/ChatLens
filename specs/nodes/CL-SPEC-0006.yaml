@@ -2,9 +2,9 @@ id: CL-SPEC-0006
 title: 'ChatLens — Catalog, Listing and Visibility'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
-status: outlined
-maturity: 0.4
+updated_at: '2026-12-09T16:00:00Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -33,6 +33,7 @@ acceptance:
 - Both product_v1 and vacancy_v1 render correctly in browser tests.
 - No cross-Board data appears in any listing, filter or favorite response.
 - Manual hide affects the selected Publication only and is not cleared by a rebuild or TTL recalculation.
+- Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.
 acceptance_evidence:
 - criterion: 'Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible active Publication.'
   evidence: >-
@@ -52,6 +53,12 @@ acceptance_evidence:
   evidence: >-
     tests/storage.test.ts `keeps tenant data isolated` and `keeps favorites within
     one board` show board-scoped listings and favorites.
+- criterion: 'Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.'
+  evidence: >-
+    tests/storage.test.ts and tests/storage.pg.test.ts `applies typed product
+    filters` filter by category, currency and price range; tests/api.test.ts
+    `rejects invalid and template-incompatible filters` returns 422 for bad values
+    and filters not allowed by the template.
 specification:
   objective: >-
     Present Publications as a Board-scoped catalog of Listings with correct

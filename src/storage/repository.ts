@@ -1,6 +1,7 @@
 import type {
   Board,
   BoardConfig,
+  CatalogFilters,
   Entity,
   SourceStatus,
   Visibility,
@@ -39,6 +40,13 @@ export interface OccurrenceInput {
 
 export type UpsertStatus = "inserted" | "duplicate" | "quota" | "blocked" | "expired";
 
+export class BoardExistsError extends Error {
+  constructor() {
+    super("A board already exists for this chat/topic");
+    this.name = "BoardExistsError";
+  }
+}
+
 export interface UpsertOutcome {
   status: UpsertStatus;
   id?: string;
@@ -54,7 +62,7 @@ export interface ListCatalogInput {
   now: Date;
   limit: number;
   cursor?: CatalogCursor | null;
-  q?: string;
+  filters?: CatalogFilters;
 }
 
 export interface ListCatalogResult {
@@ -69,6 +77,21 @@ export interface ImportedPublication {
   sourceStatus: SourceStatus;
   entity: Entity;
   authorKey: string | null;
+}
+
+export interface EnrichmentJob {
+  id: string;
+  boardId: string;
+  publicationId: string;
+  url: string;
+  attempts: number;
+}
+
+export interface EnqueueEnrichmentInput {
+  boardId: string;
+  publicationId: string;
+  url: string;
+  now: Date;
 }
 
 export interface Repository {
@@ -110,6 +133,19 @@ export interface Repository {
   ): Promise<{ imported: number; skipped: number }>;
   listMine(boardId: string, authorKey: string, now: Date): Promise<Listing[]>;
   setVisibility(boardId: string, id: string, visibility: Visibility): Promise<boolean>;
+
+  enqueueEnrichment(input: EnqueueEnrichmentInput): Promise<void>;
+  leaseJob(now: Date, leaseMs: number): Promise<EnrichmentJob | null>;
+  completeJob(id: string, now: Date): Promise<void>;
+  retryJob(id: string, runAt: Date): Promise<void>;
+  failJob(id: string, now: Date): Promise<void>;
+  updatePublicationSource(
+    boardId: string,
+    publicationId: string,
+    entity: Entity,
+    sourceStatus: SourceStatus,
+    now: Date,
+  ): Promise<void>;
 
   addFavorite(boardId: string, telegramUserId: string, publicationId: string): Promise<boolean>;
   removeFavorite(

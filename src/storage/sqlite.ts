@@ -6,6 +6,8 @@ import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../do
 import type {
   CatalogCursor,
   CreateBoardInput,
+  EnqueueEnrichmentInput,
+  EnrichmentJob,
   ImportedPublication,
   ListCatalogInput,
   ListCatalogResult,
@@ -14,6 +16,7 @@ import type {
   Repository,
   UpsertOutcome,
 } from "./repository.js";
+import { BoardExistsError } from "./repository.js";
 
 const nodeRequire = createRequire(import.meta.url);
 const { DatabaseSync } = nodeRequire("node:sqlite") as typeof import("node:sqlite");
@@ -65,6 +68,9 @@ CREATE TABLE IF NOT EXISTS boards (
   billing_state TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS boards_chat_topic
+  ON boards (chat_id, COALESCE(topic_id, ''));
 
 CREATE TABLE IF NOT EXISTS board_configs (
   board_id TEXT NOT NULL REFERENCES boards(id),
@@ -120,6 +126,21 @@ CREATE TABLE IF NOT EXISTS board_blocks (
   author_key TEXT NOT NULL,
   UNIQUE (board_id, author_key)
 );
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  run_at TEXT NOT NULL,
+  lease_until TEXT,
+  state TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS jobs_lease ON jobs (kind, state, run_at);
 `;
 
 export class SqliteRepository implements Repository {
@@ -160,16 +181,23 @@ export class SqliteRepository implements Repository {
     const id = randomUUID();
     const config: BoardConfig = input.config;
     const topicId = config.source.topic_id ?? null;
-    this.transaction(() => {
-      this.db
-        .prepare(
-          "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now);
-      this.db
-        .prepare("INSERT INTO board_configs (board_id, version, config, created_at) VALUES (?, ?, ?, ?)")
-        .run(id, 1, JSON.stringify(config), input.now);
-    });
+    try {
+      this.transaction(() => {
+        this.db
+          .prepare(
+            "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          )
+          .run(id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now);
+        this.db
+          .prepare("INSERT INTO board_configs (board_id, version, config, created_at) VALUES (?, ?, ?, ?)")
+          .run(id, 1, JSON.stringify(config), input.now);
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("UNIQUE constraint failed")) {
+        throw new BoardExistsError();
+      }
+      throw error;
+    }
     return {
       id,
       chatId: config.source.chat_id,
@@ -336,30 +364,64 @@ export class SqliteRepository implements Repository {
   }
 
   async listCatalog(input: ListCatalogInput): Promise<ListCatalogResult> {
+    const filters = input.filters ?? {};
     const params: (string | number)[] = [input.boardId, input.now.toISOString()];
-    let qClause = "";
-    if (input.q && input.q.trim()) {
-      qClause = " AND (canonical_url LIKE ? OR entity LIKE ?)";
-      const like = `%${input.q.trim()}%`;
+    const clauses: string[] = ["rn = 1"];
+
+    if (filters.q) {
+      clauses.push("(canonical_url LIKE ? OR entity LIKE ?)");
+      const like = `%${filters.q}%`;
       params.push(like, like);
     }
-    let cursorClause = "";
+
+    const addString = (key: string, value: string | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`json_extract(entity, '$.${key}') = ?`);
+      params.push(value);
+    };
+    const addMin = (key: string, value: number | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`json_extract(entity, '$.${key}') >= ?`);
+      params.push(value);
+    };
+    const addMax = (key: string, value: number | undefined): void => {
+      if (value === undefined) return;
+      clauses.push(`json_extract(entity, '$.${key}') <= ?`);
+      params.push(value);
+    };
+
+    addString("category", filters.category);
+    addString("condition", filters.condition);
+    addString("location", filters.location);
+    addString("currency", filters.currency);
+    addString("company", filters.company);
+    addString("seniority", filters.seniority);
+    addMin("price_amount", filters.priceMin);
+    addMax("price_amount", filters.priceMax);
+    addMin("salary_min", filters.salaryMin);
+    addMax("salary_max", filters.salaryMax);
+    if (filters.remote !== undefined) {
+      clauses.push("json_extract(entity, '$.remote') = ?");
+      params.push(filters.remote ? 1 : 0);
+    }
+
     if (input.cursor) {
-      cursorClause = " AND (source_date < ? OR (source_date = ? AND id < ?))";
+      clauses.push("(source_date < ? OR (source_date = ? AND id < ?))");
       params.push(input.cursor.sourceDate, input.cursor.sourceDate, input.cursor.id);
     }
+
     const limit = Math.min(Math.max(input.limit, 1), 100);
+    params.push(limit + 1);
     const sql = `
       WITH ranked AS (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_url ORDER BY source_date DESC, message_id DESC, id DESC) AS rn
         FROM publications
-        WHERE board_id = ? AND visibility = 'active' AND source_status <> 'unavailable' AND expires_at > ?${qClause}
+        WHERE board_id = ? AND visibility = 'active' AND source_status <> 'unavailable' AND expires_at > ?
       )
-      SELECT * FROM ranked WHERE rn = 1${cursorClause}
+      SELECT * FROM ranked WHERE ${clauses.join(" AND ")}
       ORDER BY source_date DESC, id DESC
       LIMIT ?
     `;
-    params.push(limit + 1);
     const rows = this.db.prepare(sql).all(...params) as Row[];
     const items = rows.slice(0, limit).map(toListing);
     const hasMore = rows.length > limit;
@@ -433,6 +495,92 @@ export class SqliteRepository implements Repository {
       .prepare("UPDATE publications SET visibility = ?, updated_at = ? WHERE board_id = ? AND id = ?")
       .run(visibility, new Date().toISOString(), boardId, id);
     return Number(result.changes) > 0;
+  }
+
+  async enqueueEnrichment(input: EnqueueEnrichmentInput): Promise<void> {
+    const nowIso = input.now.toISOString();
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO jobs (id, kind, dedupe_key, payload, attempts, run_at, lease_until, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        randomUUID(),
+        "enrichment",
+        `enrich:${input.publicationId}`,
+        JSON.stringify({
+          boardId: input.boardId,
+          publicationId: input.publicationId,
+          url: input.url,
+        }),
+        0,
+        nowIso,
+        null,
+        "pending",
+        nowIso,
+        nowIso,
+      );
+  }
+
+  async leaseJob(now: Date, leaseMs: number): Promise<EnrichmentJob | null> {
+    return this.transaction(() => {
+      const nowIso = now.toISOString();
+      const row = this.db
+        .prepare(
+          "SELECT * FROM jobs WHERE kind = 'enrichment' AND run_at <= ? AND (state IN ('pending','retry') OR (state = 'running' AND (lease_until IS NULL OR lease_until < ?))) ORDER BY run_at LIMIT 1",
+        )
+        .get(nowIso, nowIso) as Row | undefined;
+      if (!row) return null;
+      const id = str(row["id"]);
+      this.db
+        .prepare("UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, updated_at = ? WHERE id = ?")
+        .run(new Date(now.getTime() + leaseMs).toISOString(), nowIso, id);
+      const payload = JSON.parse(str(row["payload"])) as {
+        boardId: string;
+        publicationId: string;
+        url: string;
+      };
+      return {
+        id,
+        boardId: payload.boardId,
+        publicationId: payload.publicationId,
+        url: payload.url,
+        attempts: Number(row["attempts"]) + 1,
+      };
+    });
+  }
+
+  async completeJob(id: string, now: Date): Promise<void> {
+    this.db
+      .prepare("UPDATE jobs SET state = 'done', lease_until = NULL, updated_at = ? WHERE id = ?")
+      .run(now.toISOString(), id);
+  }
+
+  async retryJob(id: string, runAt: Date): Promise<void> {
+    this.db
+      .prepare(
+        "UPDATE jobs SET state = 'retry', run_at = ?, lease_until = NULL, updated_at = ? WHERE id = ?",
+      )
+      .run(runAt.toISOString(), new Date().toISOString(), id);
+  }
+
+  async failJob(id: string, now: Date): Promise<void> {
+    this.db
+      .prepare("UPDATE jobs SET state = 'failed', lease_until = NULL, updated_at = ? WHERE id = ?")
+      .run(now.toISOString(), id);
+  }
+
+  async updatePublicationSource(
+    boardId: string,
+    publicationId: string,
+    entity: Entity,
+    sourceStatus: SourceStatus,
+    now: Date,
+  ): Promise<void> {
+    this.db
+      .prepare(
+        "UPDATE publications SET entity = ?, source_status = ?, updated_at = ? WHERE board_id = ? AND id = ?",
+      )
+      .run(JSON.stringify(entity), sourceStatus, now.toISOString(), boardId, publicationId);
   }
 
   async addFavorite(

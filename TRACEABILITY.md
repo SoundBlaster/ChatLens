@@ -5,16 +5,16 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 
 | FR | Status | Where |
 |---|---|---|
-| FR-01 Board connect | partial | `POST /v1/boards` fake-admin gate; real `getChatMember` pending (B2) |
-| FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, `tests/domain.config.test.ts`, `tests/api.test.ts` |
+| FR-01 Board connect | partial | real `getChatMember` admin path implemented behind `TELEGRAM_FAKE_AUTH=0`; default local fake-admin headers; `tests/api.session.test.ts` |
+| FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, board uniqueness per chat/topic, `tests/domain.config.test.ts`, `tests/api.test.ts` |
 | FR-03 Live ingestion | yes | `src/ingestion/*`, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts` |
 | FR-04 Backfill | partial | `src/services/import.ts`, `tests/api.test.ts` (import); browser parser pending |
-| FR-05 Catalog | yes | `src/storage/sqlite.ts` listCatalog, `tests/storage.test.ts`, `tests/api.test.ts` |
+| FR-05 Catalog | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts` |
 | FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, quota in `sqlite.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts` |
 | FR-07 Anonymity | yes (catalog) | public listing projection in `src/api/app.ts`, `tests/api.test.ts` |
 | FR-08 Subscriptions | pending | not implemented |
-| FR-09 Moderation | partial | hide/approve routes + tests; block-author API and pending workflow pending |
-| FR-10 Freshness | partial | lifecycle visibility tested; source-status transitions pending (B3/B4) |
+| FR-09 Moderation | partial | hide/approve + block-author routes and tests; pending-approval workflow and browser tests pending |
+| FR-10 Freshness | yes (MVP) | `src/sources/*`, enrichment worker, `source_status` mapping and catalog exclusion; `tests/sources.ssrf.test.ts`, `tests/worker.enrichment.test.ts`, `tests/domain.lifecycle.test.ts` |
 | FR-11 Cloud billing | pending | not implemented |
 | FR-12 Self-hosted | partial | runs as a single Node service; Compose/HTTPS pending |
 | FR-13 Portability | yes (local) | `GET /v1/boards/:id/export` versioned bundle (no secret) + `POST /v1/boards/:id/import-bundle` idempotent, `tests/api.test.ts` |

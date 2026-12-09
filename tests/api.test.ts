@@ -169,7 +169,12 @@ describe("HTTP API", () => {
     });
     const bundle = exported.json();
 
-    const target = await createBoard();
+    const target = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: { config: { ...CONFIG, source: { chat_id: "-1002", topic_id: null } } },
+    });
     const targetId = target.json().boardId as string;
 
     const first = await app.inject({
@@ -375,5 +380,55 @@ describe("HTTP API", () => {
       payload: { initData: "auth_date=1&user=%7B%7D&hash=deadbeef" },
     });
     expect(forged.statusCode).toBe(401);
+  });
+
+  it("rejects a second board for the same chat/topic", async () => {
+    expect((await createBoard()).statusCode).toBe(201);
+    expect((await createBoard()).statusCode).toBe(409);
+  });
+
+  it("rejects invalid and template-incompatible filters", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+    const invalidValue = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings?salary_min=abc`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(invalidValue.statusCode).toBe(422);
+
+    const incompatible = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings?price_min=10`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(incompatible.statusCode).toBe(422);
+  });
+
+  it("blocks an author and drops their later messages", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+    const block = await app.inject({
+      method: "POST",
+      url: `/v1/boards/${boardId}/blocks`,
+      headers: { "x-fake-admin": "1" },
+      payload: { telegramUserId: 42 },
+    });
+    expect(block.statusCode).toBe(204);
+
+    const hook = await app.inject({
+      method: "POST",
+      url: "/v1/telegram/webhook/bot",
+      headers: { "x-telegram-bot-api-secret-token": "test-secret" },
+      payload: update(77),
+    });
+    expect(hook.json().result.inserted).toBe(0);
+
+    const listings = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(listings.json().items).toHaveLength(0);
   });
 });

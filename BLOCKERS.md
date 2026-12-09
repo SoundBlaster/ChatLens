@@ -31,9 +31,11 @@ No 404/410 → unavailable or 403/429/timeout → unknown handling yet; lifecycl
 helpers exist but no adapter drives them.
 
 ## B5 — Open spec questions still open
-- Whether a Community may have multiple Boards per chat/topic (uniqueness).
-- Default TTL/quota/access/moderation values.
-- Session lifetime and transport (cookie vs bearer).
-- ExportBundle schema version policy and backup cadence.
+- Board uniqueness: DECIDED — one Board per `(chat_id, topic_id)`, enforced by a
+  unique index and a 409 on create.
+- Default values: config stays explicit; the documented/demo defaults are TTL
+  30 days, quota 5, access `members`, moderation `automatic`.
+- Session lifetime and transport (cookie vs bearer): still open.
+- ExportBundle schema version policy and backup cadence: still open.
 
 These are recorded, not silently decided.

@@ -1,0 +1,31 @@
+export type Template = "product_v1" | "vacancy_v1";
+
+export interface BoardInfo {
+  id: string;
+  name: string;
+  access: "members" | "public";
+  entity_schema: Template;
+  allowed_domains: string[];
+  publication: {
+    ttl_seconds: number;
+    max_active_per_author: number;
+    moderation: string;
+    anonymous: boolean;
+  };
+  version: number;
+}
+
+export interface Listing {
+  id: string;
+  canonicalUrl: string;
+  sourceDate: string;
+  expiresAt: string;
+  visibility: string;
+  sourceStatus: string;
+  entity: Record<string, unknown>;
+}
+
+export interface ListingsPage {
+  items: Listing[];
+  nextCursor: string | null;
+}
