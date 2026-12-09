@@ -22,6 +22,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
+| prod subscription UI deploy | commit `3fb9f73`; `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
 | `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
