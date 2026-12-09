@@ -462,6 +462,14 @@ describe("HTTP API", () => {
     });
     expect(optedIn.json()).toMatchObject({ id: subscriptionId, enabled: true });
 
+    const ranged = await app.inject({
+      method: "POST",
+      url,
+      headers,
+      payload: { filter: { salary_min: "900" }, enabled: true },
+    });
+    expect(ranged.json().filter).toEqual({ salary_min: 900 });
+
     const invalid = await app.inject({
       method: "POST",
       url,

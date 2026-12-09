@@ -126,6 +126,54 @@ button:hover {
   padding: 12px;
 }
 
+.subscription {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subscription h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.subscription__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.subscription__head .hint {
+  margin: 4px 0 0;
+}
+
+.subscription .filters {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.subscription__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.subscription .hint {
+  margin: 0;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));

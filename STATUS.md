@@ -21,6 +21,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | Mini App (Telegram iOS) | menu button and catalog work; `POST /v1/auth/telegram` 200, `listings` 200; fixed the pre-auth 401 race. Menu button now `https://chatlens.specgraph.tech/?board=…` |
 | `npm run build:web` (`web`: tsc + vite build) | success (`web/dist`) |
 | layout screenshots (headless Chromium in Docker) | 234/312/375px checked; fixed narrow-viewport overflow (grid, tabs, stacked controls) and long-URL badge clipping |
+| subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
 | `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
@@ -31,8 +32,9 @@ Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
 workers 10 (enrichment 3 + notifications 7) = 111 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
-No linter is configured yet; `tsc --noEmit` is the static gate. Commit `777eeda`
-contains the auth/enrichment/Mini App slice; subscription changes are uncommitted.
+No linter is configured yet; `tsc --noEmit` is the static gate. Commit `d263366`
+contains the subscriptions backend/outbox slice; Mini App subscription UI changes
+are uncommitted.
 
 ## Implemented (maps to specs)
 
@@ -88,6 +90,11 @@ contains the auth/enrichment/Mini App slice; subscription changes are uncommitte
   notifies only on first active visibility; history import/backfill produces no
   notification. Tests: `tests/domain.subscriptions.test.ts`,
   `tests/worker.notifications.test.ts`, storage/API additions.
+- `CL-SPEC-0007 UI`: Mini App tab «Подписки» with per-template typed filters,
+  explicit opt-in toggle, save/delete, saved/inactive status and bot-start hint;
+  `?tab=subscriptions` deep link. Subscription JSON uses the same snake_case
+  filter keys as catalog queries. Screenshots checked at 234/312/375/768 for
+  product and vacancy boards, including a saved subscription.
 - Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
   `sendMessage`, `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
   `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);
@@ -119,10 +126,11 @@ contains the auth/enrichment/Mini App slice; subscription changes are uncommitte
 
 Done: real Telegram access (session + `getChatMember`), permanent HTTPS
 `https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync,
-subscriptions/outbox/bot delivery backend.
+subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI.
 
 Next:
-1. Mini App subscription controls + browser e2e (Playwright).
+1. Browser e2e (Playwright) for catalog and subscriptions; real Telegram
+   `sendMessage` smoke with a user who started the bot.
 2. Webhook (optional; polling works).
 3. **Billing / entitlement — last (explicit decision).**
 
@@ -131,8 +139,9 @@ Current operational nuances: `docs/OPERATIONS.md`.
 ## Not implemented yet
 
 - Automated browser e2e for both templates (Playwright browsers not installed);
-  the Mini App builds and was smoke-checked against a live demo board.
-- Mini App subscription controls (API/worker exist; UI tab/controls pending).
+  the Mini App builds and was smoke-checked against a live demo board;
+  subscription UI was checked with screenshots only.
+- Real Telegram notification smoke (needs a user who has started the bot).
 - Real Telegram webhook (polling is used instead).
 - Stars billing/entitlement, rate limiting, CSRF.
 - Source metadata depends on the site (Open Graph/JSON-LD); `hh.ru` currently

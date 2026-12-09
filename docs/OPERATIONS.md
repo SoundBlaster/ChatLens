@@ -134,6 +134,9 @@ fuser -k 3001/tcp
 ## 9. Web / Mini App
 
 - `npm run dev:web` → `:5174`; прокси на API `:3000` (`CHATLENS_API_PORT`).
+- Вкладка «Подписки» доступна по `?tab=subscriptions`; хранит typed filter и
+  `enabled` для текущего Member+Board. Уведомления придут только после
+  `enabled=true` и запуска бота пользователем.
 - Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
   WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
 - **В Telegram мини-апп сейчас не открыть**: нужен публичный HTTPS URL (туннель/хостинг)

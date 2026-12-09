@@ -29,3 +29,9 @@ export interface ListingsPage {
   items: Listing[];
   nextCursor: string | null;
 }
+
+export interface Subscription {
+  id: string;
+  filter: Record<string, unknown>;
+  enabled: boolean;
+}

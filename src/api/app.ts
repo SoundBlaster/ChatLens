@@ -146,6 +146,23 @@ function parseSubscriptionFilter(board: Board, raw: unknown): CatalogFilters {
   return parseCatalogFilters(board.config.entity_schema, query);
 }
 
+function subscriptionFilterJson(filter: CatalogFilters): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (filter.q !== undefined) out.q = filter.q;
+  if (filter.category !== undefined) out.category = filter.category;
+  if (filter.condition !== undefined) out.condition = filter.condition;
+  if (filter.location !== undefined) out.location = filter.location;
+  if (filter.currency !== undefined) out.currency = filter.currency;
+  if (filter.company !== undefined) out.company = filter.company;
+  if (filter.seniority !== undefined) out.seniority = filter.seniority;
+  if (filter.remote !== undefined) out.remote = filter.remote;
+  if (filter.priceMin !== undefined) out.price_min = filter.priceMin;
+  if (filter.priceMax !== undefined) out.price_max = filter.priceMax;
+  if (filter.salaryMin !== undefined) out.salary_min = filter.salaryMin;
+  if (filter.salaryMax !== undefined) out.salary_max = filter.salaryMax;
+  return out;
+}
+
 export function buildApp(options: AppOptions): FastifyInstance {
   const now = options.now ?? ((): Date => new Date());
   const app = Fastify({ logger: options.logger ?? false });
@@ -418,7 +435,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return {
       items: items.map((subscription) => ({
         id: subscription.id,
-        filter: subscription.filter,
+        filter: subscriptionFilterJson(subscription.filter),
         enabled: subscription.enabled,
       })),
     };
@@ -451,7 +468,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     });
     return reply.code(200).send({
       id: subscription.id,
-      filter: subscription.filter,
+      filter: subscriptionFilterJson(subscription.filter),
       enabled: subscription.enabled,
     });
   });

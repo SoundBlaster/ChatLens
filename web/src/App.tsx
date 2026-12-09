@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { api, authHeaders } from "./api";
-import type { BoardInfo, Listing, ListingsPage, Template } from "./types";
+import type { BoardInfo, Listing, ListingsPage, Subscription, Template } from "./types";
 
 declare global {
   interface Window {
@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-type Tab = "catalog" | "favorites" | "mine";
+type Tab = "catalog" | "favorites" | "mine" | "subscriptions";
 
 const PRODUCT_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["category", "Категория"],
@@ -49,6 +49,24 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+function draftFromFilter(filter: Record<string, unknown>): Record<string, string> {
+  const draft: Record<string, string> = {};
+  for (const [key, value] of Object.entries(filter)) {
+    if (typeof value === "string") draft[key] = value;
+    else if (typeof value === "number" || typeof value === "boolean") draft[key] = String(value);
+  }
+  return draft;
+}
+
+function filterFromDraft(draft: Record<string, string>): Record<string, string> {
+  const filter: Record<string, string> = {};
+  for (const [key, value] of Object.entries(draft)) {
+    const trimmed = value.trim();
+    if (trimmed !== "") filter[key] = trimmed;
+  }
+  return filter;
 }
 
 function entityRows(entity: Record<string, unknown>, template: Template): Array<[string, string]> {
@@ -143,7 +161,14 @@ export default function App(): JSX.Element {
   const [userId, setUserId] = useState(() => localStorage.getItem("chatlens.user") ?? "42");
   const [admin, setAdmin] = useState(() => localStorage.getItem("chatlens.admin") === "1");
   const [token, setToken] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("catalog");
+  const [tab, setTab] = useState<Tab>(() => {
+    const requested = query.get("tab");
+    return requested === "favorites" ||
+      requested === "mine" ||
+      requested === "subscriptions"
+      ? requested
+      : "catalog";
+  });
   const [board, setBoard] = useState<BoardInfo | null>(null);
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -153,6 +178,11 @@ export default function App(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authFailed, setAuthFailed] = useState(false);
+  const [subFilters, setSubFilters] = useState<Record<string, string>>({});
+  const [subEnabled, setSubEnabled] = useState(false);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [subLoading, setSubLoading] = useState(false);
+  const [subNotice, setSubNotice] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem("chatlens.board", boardId);
@@ -223,7 +253,7 @@ export default function App(): JSX.Element {
   }, [boardId]);
 
   async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
-    if (!boardId) return;
+    if (!boardId || tab === "subscriptions") return;
     setLoading(true);
     setError(null);
     try {
@@ -258,9 +288,38 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     if (!authReady || authFailed) return;
+    if (tab === "subscriptions") return;
     void refreshLists("reset");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardId, tab, token, authReady, authFailed]);
+
+  useEffect(() => {
+    if (!authReady || authFailed || !boardId || tab !== "subscriptions") return;
+    let cancelled = false;
+    setSubLoading(true);
+    setError(null);
+    void api<{ items: Subscription[] }>(`/v1/boards/${boardId}/subscriptions`, {
+      headers: authHeaders(userId, admin, token),
+    })
+      .then((data) => {
+        if (cancelled) return;
+        const current = data.items[0] ?? null;
+        setSubscription(current);
+        setSubFilters(current ? draftFromFilter(current.filter) : {});
+        setSubEnabled(current?.enabled ?? false);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "Failed to load subscription");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSubLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId, tab, userId, admin, token, authReady, authFailed]);
 
   function openBoard(): void {
     const next = boardDraft.trim();
@@ -280,6 +339,52 @@ export default function App(): JSX.Element {
       await refreshLists("reset");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Moderation failed");
+    }
+  }
+
+  async function saveSubscription(): Promise<void> {
+    if (!boardId) return;
+    setSubLoading(true);
+    setError(null);
+    setSubNotice(null);
+    try {
+      const saved = await api<Subscription>(`/v1/boards/${boardId}/subscriptions`, {
+        method: "POST",
+        headers: {
+          ...authHeaders(userId, admin, token),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ filter: filterFromDraft(subFilters), enabled: subEnabled }),
+      });
+      setSubscription(saved);
+      setSubFilters(draftFromFilter(saved.filter));
+      setSubEnabled(saved.enabled);
+      setSubNotice(saved.enabled ? "Сохранено: уведомления включены" : "Сохранено без уведомлений");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Failed to save subscription");
+    } finally {
+      setSubLoading(false);
+    }
+  }
+
+  async function deleteSubscription(): Promise<void> {
+    if (!boardId || !subscription) return;
+    setSubLoading(true);
+    setError(null);
+    setSubNotice(null);
+    try {
+      await api(`/v1/boards/${boardId}/subscriptions/${subscription.id}`, {
+        method: "DELETE",
+        headers: authHeaders(userId, admin, token),
+      });
+      setSubscription(null);
+      setSubFilters({});
+      setSubEnabled(false);
+      setSubNotice("Подписка удалена");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Failed to delete subscription");
+    } finally {
+      setSubLoading(false);
     }
   }
 
@@ -324,14 +429,20 @@ export default function App(): JSX.Element {
       </header>
 
       <nav className="tabs">
-        {(["catalog", "favorites", "mine"] as const).map((value) => (
+        {(["catalog", "favorites", "mine", "subscriptions"] as const).map((value) => (
           <button
             key={value}
             type="button"
             className={tab === value ? "tab tab--active" : "tab"}
             onClick={() => setTab(value)}
           >
-            {value === "catalog" ? "Каталог" : value === "favorites" ? "Избранное" : "Мои"}
+            {value === "catalog"
+              ? "Каталог"
+              : value === "favorites"
+                ? "Избранное"
+                : value === "mine"
+                  ? "Мои"
+                  : "Подписки"}
           </button>
         ))}
       </nav>
@@ -377,26 +488,97 @@ export default function App(): JSX.Element {
         </section>
       ) : null}
 
+      {tab === "subscriptions" && board ? (
+        <section className="subscription">
+          <div className="subscription__head">
+            <div>
+              <h2>Подписка</h2>
+              <p className="hint">
+                {subscription
+                  ? subscription.enabled
+                    ? "Уведомления включены"
+                    : "Сохранено без уведомлений"
+                  : "Фильтр ещё не сохранён"}
+              </p>
+            </div>
+            <label className="adminToggle">
+              <input
+                type="checkbox"
+                checked={subEnabled}
+                onChange={(event) => setSubEnabled(event.target.checked)}
+              />
+              Уведомления ботом
+            </label>
+          </div>
+          <div className="filters">
+            {fields.map(([key, label]) => (
+              <input
+                key={key}
+                aria-label={label}
+                placeholder={label}
+                value={subFilters[key] ?? ""}
+                onChange={(event) =>
+                  setSubFilters((current) => ({ ...current, [key]: event.target.value }))
+                }
+              />
+            ))}
+            {template === "vacancy_v1" ? (
+              <select
+                aria-label="Удалённо"
+                value={subFilters["remote"] ?? ""}
+                onChange={(event) =>
+                  setSubFilters((current) => ({ ...current, remote: event.target.value }))
+                }
+              >
+                <option value="">Удалённо: любое</option>
+                <option value="true">Удалённо: да</option>
+                <option value="false">Удалённо: нет</option>
+              </select>
+            ) : null}
+          </div>
+          <div className="subscription__actions">
+            <button type="button" onClick={() => void saveSubscription()} disabled={subLoading}>
+              Сохранить фильтр
+            </button>
+            {subscription ? (
+              <button type="button" onClick={() => void deleteSubscription()} disabled={subLoading}>
+                Удалить
+              </button>
+            ) : null}
+          </div>
+          <p className="hint">
+            Фильтр сохраняется для этой доски. Уведомления приходят только после включения и
+            запуска бота; без запуска бота доставка не удастся.
+          </p>
+          {subLoading ? <p className="hint">Загрузка подписки…</p> : null}
+          {subNotice ? <p className="hint">{subNotice}</p> : null}
+        </section>
+      ) : null}
+
       {error ? <p className="error">{error}</p> : null}
       {!boardId ? <p className="hint">Укажи id доски и нажми «Открыть».</p> : null}
       {loading ? <p className="hint">Загрузка…</p> : null}
 
-      <section className="grid">
-        {items.map((item) =>
-          template ? (
-            <ListingCard
-              key={item.id}
-              item={item}
-              template={template}
-              admin={admin}
-              onHide={(listing) => void moderate(listing, "hide")}
-              onApprove={(listing) => void moderate(listing, "approve")}
-            />
-          ) : null,
-        )}
-      </section>
+      {tab !== "subscriptions" ? (
+        <>
+          <section className="grid">
+            {items.map((item) =>
+              template ? (
+                <ListingCard
+                  key={item.id}
+                  item={item}
+                  template={template}
+                  admin={admin}
+                  onHide={(listing) => void moderate(listing, "hide")}
+                  onApprove={(listing) => void moderate(listing, "approve")}
+                />
+              ) : null,
+            )}
+          </section>
 
-      {items.length === 0 && boardId && !loading ? <p className="hint">Пусто.</p> : null}
+          {items.length === 0 && boardId && !loading ? <p className="hint">Пусто.</p> : null}
+        </>
+      ) : null}
 
       {tab === "catalog" && nextCursor ? (
         <button type="button" className="more" onClick={() => void refreshLists("more")}>
