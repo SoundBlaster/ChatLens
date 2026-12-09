@@ -148,7 +148,10 @@ fuser -k 3001/tcp
 
 - Compose подхватывает `.env`; прокинуты `TELEGRAM_MODE`, `TELEGRAM_INSTANCE`,
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`, billing-переменные.
-- После изменения кода: `docker compose up -d --build`. Health: `/health/ready`.
+- Local: `docker compose -p chatlens-local -f docker-compose.yml up -d --build`.
+- Prod: always `docker compose -p chatlens-prod -f docker-compose.prod.yml up -d --build`.
+  Не запускать local `docker-compose.yml` с `-p chatlens-prod`: он пересоздаст
+  prod-контейнеры с local-volume. Health: `/health/ready`.
 - Если текущий shell без группы `docker` — `sg docker -c "..."`; после `usermod`
   нужен re-login (или `newgrp docker`).
 - `chatlens` контейнер `read_only`, `tmpfs /tmp`, БД в named volume.
@@ -209,6 +212,8 @@ fuser -k 3001/tcp
 - Host `46.229.214.241` (Timeweb, SPb); domain `chatlens.specgraph.tech` with an A record at reg.ru.
 - ChatLens runs as compose project `chatlens-prod` (`db`, `api`, `web`) with
   `TELEGRAM_FAKE_AUTH=0`, `TELEGRAM_MODE=polling`.
+- `/opt/chatlens` is not a git checkout; sync source over rsync (exclude `.env`,
+  `node_modules`, `dist`) and build with `docker-compose.prod.yml` explicitly.
 - Public 443 is owned by the Platform Caddy ingress (`managed.specgraph.tech`). We added a
   host site block `chatlens.specgraph.tech:8443` with a static Let's Encrypt cert and
   `reverse_proxy chatlens-prod-web-1:80`, and attached the ingress to `chatlens-prod_default`.

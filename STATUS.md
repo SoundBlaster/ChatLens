@@ -24,6 +24,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
+| prod billing deploy (2026-12-09) | commit `693c8ee` synced and api/web rebuilt with `docker-compose.prod.yml`; existing PostgreSQL volume intact (1 board, 7 publications); `BILLING_ENABLED=1`, price 100 Stars, `BILLING_ENFORCE=0`; `/health/ready` 200 postgres; unauthenticated billing route 403 (registered), no live Stars payment yet |
 | public HTTPS | permanent `https://chatlens.specgraph.tech/` on 443 via the platform Caddy ingress: valid Let's Encrypt cert, `managed.specgraph.tech` still healthy. Ingress config patched with backups `/srv/0al/platform/deploy/hosted-managed/Caddyfile.bak.*` and `docker-compose.hosted-managed-production.example.yml.bak.*` |
 | hosting | Timeweb VPS in Russia (`46.229.214.241`). Mini App loads directly and via a USA VPN exit; some VPN exit countries block/do not resolve Russian IPs (not a server issue). Let's Encrypt cert copied into the ingress and synced daily by `/usr/local/bin/chatlens-cert-sync.sh` (cron `/etc/cron.d/chatlens-cert`). |
 | Mini App (Telegram iOS) | menu button and catalog work; `POST /v1/auth/telegram` 200, `listings` 200; fixed the pre-auth 401 race. Menu button now `https://chatlens.specgraph.tech/?board=…` |
@@ -47,8 +48,9 @@ against the local `postgres:16-alpine`). Playwright browser e2e is 3 passed.
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
 SSRF/filter/membership fixes, subscription UI, JSON-LD/e2e and webhook mode. The
-current uncommitted slice adds Stars billing/entitlement and automatic live quota
-eviction; no production billing smoke or deployment yet.
+committed slice `c5cc592`/`693c8ee` adds Stars billing/entitlement and automatic
+live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 100 Stars and
+`BILLING_ENFORCE=0`. No live Stars payment smoke yet.
 
 ## Implemented (maps to specs)
 
@@ -165,10 +167,9 @@ subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI, opt
 webhook-mode registration.
 
 Next:
-1. Commit the billing/entitlement and live quota eviction slice.
-2. Live Telegram Stars smoke and production billing enablement require explicit
-   operator approval; keep `BILLING_ENFORCE=0` until the payment is verified.
-3. Add rate limiting/CSRF before public exposure, then enable enforcement.
+1. Live Telegram Stars smoke requires explicit operator approval; keep
+   `BILLING_ENFORCE=0` until the payment is verified.
+2. Add rate limiting/CSRF before public exposure, then enable enforcement.
 
 Current operational nuances: `docs/OPERATIONS.md`.
 
@@ -184,7 +185,7 @@ Current operational nuances: `docs/OPERATIONS.md`.
   skips over-quota records instead of evicting live data.
 - Webhook mode has unit coverage but no production `setWebhook` smoke yet.
 - Billing UI is admin-only; there is no member-facing payment prompt.
-- `BILLING_ENFORCE` defaults to `0`; enable it only after live payment testing.
+- Production billing is enabled with `BILLING_ENFORCE=0`; enable enforcement only after live payment testing.
 - Recurring Stars subscriptions/cancellation and live payment smoke are pending.
 - Rate limiting and CSRF protection are pending.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
