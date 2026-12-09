@@ -69,11 +69,29 @@ describe("SqliteRepository", () => {
     expect(await repo.listOccurrences(board.id, board.chatId, 1)).toHaveLength(1);
   });
 
-  it("enforces per-author quota for new active occurrences", async () => {
+  it("evicts the oldest active occurrence when live ingestion exceeds quota", async () => {
     const { repo, board } = await setup({ max_active_per_author: 1 });
-    expect((await repo.upsertOccurrence(occurrence(board, { messageId: 1 }))).status).toBe(
-      "inserted",
+    const first = await repo.upsertOccurrence(
+      occurrence(board, { messageId: 1, evictOverQuota: true }),
     );
+    expect(first.status).toBe("inserted");
+    const second = await repo.upsertOccurrence(
+      occurrence(board, {
+        messageId: 2,
+        canonicalUrl: "https://example.com/item/2",
+        evictOverQuota: true,
+      }),
+    );
+    expect(second.status).toBe("inserted");
+    expect((await repo.getPublication(board.id, first.id!))?.visibility).toBe("evicted");
+    const { items } = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.messageId).toBe(2);
+  });
+
+  it("still skips over-quota inserts when eviction is not requested", async () => {
+    const { repo, board } = await setup({ max_active_per_author: 1 });
+    await repo.upsertOccurrence(occurrence(board, { messageId: 1 }));
     expect(
       (
         await repo.upsertOccurrence(
@@ -81,6 +99,35 @@ describe("SqliteRepository", () => {
         )
       ).status,
     ).toBe("quota");
+  });
+
+  it("evicts oldest records down to a reduced quota for live ingestion", async () => {
+    const { repo, board } = await setup({ max_active_per_author: 3 });
+    for (let i = 1; i <= 3; i += 1) {
+      await repo.upsertOccurrence(
+        occurrence(board, {
+          messageId: i,
+          canonicalUrl: `https://example.com/item/${i}`,
+          sourceDate: new Date(Date.UTC(2026, 5, 1, 11, i)).toISOString(),
+          evictOverQuota: true,
+        }),
+      );
+    }
+    const cfg = { ...board.config, publication: { ...board.config.publication, max_active_per_author: 1 } };
+    await repo.updateBoardConfig(board.id, board.configVersion, cfg, NOW.toISOString());
+    const reduced = (await repo.getBoard(board.id))!;
+    const outcome = await repo.upsertOccurrence(
+      occurrence(reduced, {
+        messageId: 4,
+        canonicalUrl: "https://example.com/item/4",
+        sourceDate: new Date("2026-06-01T11:59:00Z").toISOString(),
+        evictOverQuota: true,
+      }),
+    );
+    expect(outcome.status).toBe("inserted");
+    const { items } = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.messageId).toBe(4);
   });
 
   it("does not charge quota for an already-expired record", async () => {
@@ -245,6 +292,96 @@ describe("SqliteRepository", () => {
     expect(await repo.listEnabledSubscriptions(board.id)).toHaveLength(1);
     expect(await repo.deleteSubscription(board.id, "42", saved.id)).toBe(true);
     expect(await repo.listSubscriptions(board.id, "42")).toHaveLength(0);
+  });
+
+  it("extends an active billing entitlement from its current expiry", async () => {
+    const { repo, board } = await setup();
+    const first = await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-1",
+      providerPaymentChargeId: "provider-1",
+      now: NOW,
+    });
+    expect(first.status).toBe("recorded");
+    const second = await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-2",
+      providerPaymentChargeId: "provider-2",
+      now: new Date("2026-06-10T12:00:00Z"),
+    });
+    expect(second.status).toBe("recorded");
+    const paid = await repo.getBoard(board.id);
+    expect(paid?.billingState).toBe("active");
+    expect(paid?.billingExpiresAt).toBe("2026-07-31T12:00:00.000Z");
+    const duplicate = await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-1",
+      providerPaymentChargeId: "provider-1",
+      now: new Date("2026-06-20T12:00:00Z"),
+    });
+    expect(duplicate.status).toBe("duplicate");
+    expect((await repo.getBoard(board.id))?.billingExpiresAt).toBe("2026-07-31T12:00:00.000Z");
+  });
+
+  it("recomputes entitlement after a refund", async () => {
+    const { repo, board } = await setup();
+    await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-1",
+      providerPaymentChargeId: null,
+      now: NOW,
+    });
+    await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-2",
+      providerPaymentChargeId: null,
+      now: new Date("2026-06-11T12:00:00Z"),
+    });
+    expect((await repo.getBoard(board.id))?.billingExpiresAt).toBe("2026-07-31T12:00:00.000Z");
+    expect(await repo.getPayment("charge-1")).toMatchObject({
+      boardId: board.id,
+      telegramUserId: "42",
+      refundedAt: null,
+    });
+    const refunded = await repo.refundPayment("charge-1", new Date("2026-06-12T00:00:00Z"));
+    expect(refunded?.refundedAt).toBe("2026-06-12T00:00:00.000Z");
+    const remaining = await repo.getBoard(board.id);
+    expect(remaining?.billingState).toBe("active");
+    expect(remaining?.billingExpiresAt).toBe("2026-07-11T12:00:00.000Z");
+    await repo.refundPayment("charge-2", new Date("2026-06-13T00:00:00Z"));
+    const closed = await repo.getBoard(board.id);
+    expect(closed?.billingState).toBe("inactive");
+    expect(closed?.billingExpiresAt).toBeNull();
+    expect(await repo.listPayments(board.id)).toHaveLength(2);
+  });
+
+  it("reports a missing board when recording a payment", async () => {
+    const { repo } = await setup();
+    const result = await repo.recordPayment({
+      boardId: "00000000-0000-0000-0000-000000000000",
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "charge-1",
+      providerPaymentChargeId: null,
+      now: NOW,
+    });
+    expect(result.status).toBe("board_missing");
   });
 
   it("deduplicates notification jobs and leases them once", async () => {

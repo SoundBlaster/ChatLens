@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "rm -f /tmp/chatlens-e2e.db && PORT=3013 HOST=127.0.0.1 DATABASE_PATH=/tmp/chatlens-e2e.db TELEGRAM_FAKE_AUTH=1 TELEGRAM_MODE=off ENRICHMENT_WORKER=0 npx tsx src/server-entry.ts",
+        "rm -f /tmp/chatlens-e2e.db && PORT=3013 HOST=127.0.0.1 DATABASE_PATH=/tmp/chatlens-e2e.db TELEGRAM_FAKE_AUTH=1 TELEGRAM_MODE=off ENRICHMENT_WORKER=0 BILLING_ENABLED=1 BILLING_PRICE_STARS=100 BILLING_SECRET=e2e-billing-secret BILLING_ENFORCE=0 TELEGRAM_BOT_TOKEN=123:fake npx tsx src/server-entry.ts",
       url: `http://127.0.0.1:${API_PORT}/health/ready`,
       reuseExistingServer: false,
       timeout: 60_000,

@@ -2,9 +2,9 @@ id: CL-SPEC-0008
 title: 'ChatLens — Billing and Entitlement'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
-status: outlined
-maturity: 0.4
+updated_at: '2026-12-09T20:36:00Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -24,6 +24,46 @@ acceptance:
 - Refund and cancellation are reflected in Entitlement through a documented reconciliation path.
 - A cloud Board cannot be activated by a client-side invoice result.
 - A self-hosted instance exposes no billing routes.
+acceptance_evidence:
+- criterion: 'A wrong amount or payer never activates Entitlement.'
+  evidence: >-
+    tests/billing.service.test.ts `rejects a pre-checkout query with the wrong
+    payer or amount` and `records a valid successful payment and ignores a wrong
+    amount` show that mismatched payments leave the Board inactive and create no
+    Payment.
+- criterion: 'A replayed successful_payment does not extend the paid period twice.'
+  evidence: >-
+    tests/billing.service.test.ts `does not extend an entitlement twice for a
+    replayed charge`; tests/storage.test.ts and tests/storage.pg.test.ts record
+    the same telegram_payment_charge_id twice and keep one Payment and one
+    expiry.
+- criterion: 'An expired Entitlement makes the Board read-only for the Administrator and closed to Members.'
+  evidence: >-
+    tests/api.billing.test.ts `makes an expired board read-only for the
+    administrator and closed for members` runs with BILLING_ENFORCE=1 and checks
+    a Member listing request is denied, Administrator reads still work, PATCH and
+    favorites are denied, and invoice creation remains available. With the
+    default BILLING_ENFORCE=0 the panel/invoice flow stays testable without
+    closing access.
+- criterion: 'Refund and cancellation are reflected in Entitlement through a documented reconciliation path.'
+  evidence: >-
+    tests/storage.test.ts `recomputes entitlement after a refund` removes a
+    refunded Payment and recalculates the remaining one-time period, closing the
+    Board when none remain; tests/storage.pg.test.ts covers the same transition.
+    scripts/billing-reconcile.ts calls official Telegram refundStarPayment and
+    then the repository reconciliation, and docs/OPERATIONS.md documents the
+    operator sequence. Recurring subscription cancellation remains out of MVP.
+- criterion: 'A cloud Board cannot be activated by a client-side invoice result.'
+  evidence: >-
+    tests/api.billing.test.ts `returns status and a signed invoice to the
+    administrator` verifies that creating an invoice leaves the Board inactive
+    and expires_at null; only tests/billing.service.test.ts successful_payment
+    processing calls repo.recordPayment.
+- criterion: 'A self-hosted instance exposes no billing routes.'
+  evidence: >-
+    tests/api.billing.test.ts `does not expose billing routes when billing is
+    disabled` gets 404 for the billing route; src/api/app.ts registers billing
+    routes only when a BillingService is configured.
 specification:
   objective: >-
     Activate cloud access only from verified Telegram Stars payments, keep
@@ -35,17 +75,32 @@ specification:
     - successful_payment field verification and uniqueness on telegram_payment_charge_id.
     - One-time 30-day Entitlement for the MVP; activation only after a verified Payment.
     - Expiry transitions to read-only for the Administrator and closed for Members; data is retained 30 days.
-    - Refund and cancellation reconciliation documented.
+    - Refund reconciliation through official Telegram refundStarPayment plus a local recomputation script.
+    - Admin-only Mini App billing status and invoice-link panel.
     - Self-hosted configuration that disables billing routes server-side.
-    out:
+  out:
     - Recurring Stars subscriptions in the MVP.
     - Activation from any client-supplied invoice result.
+    - A Member-facing payment prompt or automatic checkout.
   behavior:
   - Payment is bound to Board, payer and expected price; a mismatch is rejected.
   - Entitlement is derived state from verified Payments, never from UI state.
+  - A successful payment extends an active period or starts a new 30-day period after expiry.
+  - A reported Telegram subscription expiration is used when present in successful_payment.
+  - Expired Boards retain data but reject Member reads and all non-invoice writes; Administrators may still read and export when enforcement is enabled.
+  - The administrator Mini App shows entitlement status and can request an invoice.
   constraints:
   - Price is configuration, not a product decision.
+  - The signed invoice payload is at most 128 bytes and defaults to a 30-day lifetime.
   - No production credentials or live payments in tests.
+  - Refund cancellation mechanics for recurring subscriptions are not implemented before real integration testing.
+  - Enforcement is staged behind BILLING_ENFORCE=1 so real administrator testing is not blocked while payments are verified.
+  known_limits:
+  - Recurring Stars subscriptions and automatic cancellation/renewal reconciliation are deferred.
+  - Refund of a one-time payment requires an operator to run the documented script; there is no automatic refund webhook.
+  - Expired Board rows are retained indefinitely rather than purged after 30 days.
+  - The Mini App billing panel is Administrator-only; Members receive no payment prompt.
+  - Enforcement defaults to off (BILLING_ENFORCE=0) until a live payment smoke passes.
   bdd_scenarios:
   - id: CL-BILL-001
     scenario: Wrong amount or payer does not activate
@@ -72,6 +127,27 @@ specification:
     - Given a self-hosted server configuration
     - When a client requests a billing invoice
     - Then the route is not available
+  - id: CL-BILL-005
+    scenario: Refund reconciliation recomputes Entitlement
+    steps:
+    - Given a verified Payment with a known charge id
+    - When the operator refunds it in Telegram and runs the reconciliation script
+    - Then the Payment is marked refunded
+    - And the Board Entitlement is recomputed from remaining Payments
+  - id: CL-BILL-006
+    scenario: Client invoice result does not activate a Board
+    steps:
+    - Given a cloud Board without any verified Payment
+    - When a client obtains an invoice link or a client-side invoice result
+    - Then the Board remains inactive
+    - And activation still requires a verified successful_payment
+  - id: CL-BILL-007
+    scenario: Administrator requests an invoice from the Mini App
+    steps:
+    - Given an Administrator opens a cloud Board in the Mini App
+    - When billing is enabled
+    - Then the Board billing status and invoice action are shown
+    - And the invoice result still does not activate the Board
   open_questions:
   - Recurring subscriptions are deferred until real integration testing.
-  - The exact refund and cancellation mechanics with Telegram need operator confirmation.
+  - The exact refund and cancellation mechanics for recurring subscriptions need operator confirmation.

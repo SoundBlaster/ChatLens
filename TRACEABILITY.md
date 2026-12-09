@@ -10,13 +10,13 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 | FR-03 Live ingestion | yes | `src/ingestion/*`, secret-validated webhook route, optional `TELEGRAM_MODE=webhook` registration, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts`, `tests/api.test.ts`, `tests/telegram.webhook.test.ts` |
 | FR-04 Backfill | partial | `src/services/import.ts`, `tests/api.test.ts` (import); browser parser pending |
 | FR-05 Catalog | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` (both templates, unknown fields, board isolation) |
-| FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, quota in `sqlite.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts` |
+| FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, live quota eviction in `sqlite.ts`/`pg.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/ingestion.process.test.ts` |
 | FR-07 Anonymity | yes (catalog) | public listing projection in `src/api/app.ts`, `tests/api.test.ts` |
 | FR-08 Subscriptions | yes (MVP) | backend/API/worker + Mini App «Подписки» tab: typed filters, explicit opt-in, outbox dedupe, membership recheck, no history notifications; `src/services/notify.ts`, `src/worker/notifications.ts`, `tests/worker.notifications.test.ts`, `tests/domain.subscriptions.test.ts`, `tests/api.test.ts`, `web/src/App.tsx`, `e2e/browser.e2e.ts` (save/reload/delete); real `sendMessage` delivery confirmed by operator, including a quoted title |
 | FR-09 Moderation | partial | hide/approve + block-author routes and tests; pending-approval workflow and browser tests pending |
 | FR-10 Freshness | yes (MVP) | `src/sources/*`, enrichment worker, `source_status` mapping and catalog exclusion; `tests/sources.ssrf.test.ts`, `tests/worker.enrichment.test.ts`, `tests/domain.lifecycle.test.ts` |
-| FR-11 Cloud billing | pending | not implemented |
-| FR-12 Self-hosted | yes (MVP) | Docker Compose + permanent HTTPS via platform ingress; Compose/health smoke in `STATUS.md`; payment disabled server-side (billing not implemented) |
+| FR-11 Cloud billing | yes (API/webhook + admin Mini App panel) | `src/domain/billing.ts`, `src/services/billing.ts`, invoice/status routes, signed XTR payload, pre-checkout + successful_payment verification, entitlement gating, refund reconciliation CLI; `tests/domain.billing.test.ts`, `tests/billing.service.test.ts`, `tests/api.billing.test.ts`, `tests/storage.test.ts`, `tests/storage.pg.test.ts`; admin invoice/status panel in `web/src/App.tsx`, `e2e/browser.e2e.ts` |
+| FR-12 Self-hosted | yes (MVP) | Docker Compose + permanent HTTPS via platform ingress; Compose/health smoke in `STATUS.md`; billing routes are absent unless `BILLING_ENABLED=1` |
 | FR-13 Portability | yes (local) | `GET /v1/boards/:id/export` versioned bundle (no secret) + `POST /v1/boards/:id/import-bundle` idempotent, `tests/api.test.ts` |
 | FR-14 Personal publications | partial | same pipeline via fake webhook; bot/Mini App entry pending |
 

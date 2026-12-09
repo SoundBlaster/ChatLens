@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { api, authHeaders } from "./api";
-import type { BoardInfo, Listing, ListingsPage, Subscription, Template } from "./types";
+import type {
+  BillingStatus,
+  BoardInfo,
+  InvoiceResponse,
+  Listing,
+  ListingsPage,
+  Subscription,
+  Template,
+} from "./types";
 
 declare global {
   interface Window {
@@ -10,6 +18,7 @@ declare global {
         initData?: string;
         ready?: () => void;
         expand?: () => void;
+        openLink?: (url: string) => void;
       };
     };
   }
@@ -159,7 +168,9 @@ export default function App(): JSX.Element {
   );
   const [boardDraft, setBoardDraft] = useState(boardId);
   const [userId, setUserId] = useState(() => localStorage.getItem("chatlens.user") ?? "42");
-  const [admin, setAdmin] = useState(() => localStorage.getItem("chatlens.admin") === "1");
+  const [admin, setAdmin] = useState(
+    () => query.get("admin") === "1" || localStorage.getItem("chatlens.admin") === "1",
+  );
   const [token, setToken] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(() => {
     const requested = query.get("tab");
@@ -183,6 +194,9 @@ export default function App(): JSX.Element {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [subLoading, setSubLoading] = useState(false);
   const [subNotice, setSubNotice] = useState<string | null>(null);
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem("chatlens.board", boardId);
@@ -251,6 +265,63 @@ export default function App(): JSX.Element {
       cancelled = true;
     };
   }, [boardId]);
+
+  useEffect(() => {
+    if (!authReady || authFailed || !admin || !boardId) {
+      setBilling(null);
+      return;
+    }
+    let cancelled = false;
+    void api<BillingStatus>(`/v1/boards/${boardId}/billing`, {
+      headers: authHeaders(userId, true, token),
+    })
+      .then((status) => {
+        if (!cancelled) setBilling(status);
+      })
+      .catch(() => {
+        if (!cancelled) setBilling(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId, userId, admin, token, authReady, authFailed]);
+
+  async function refreshBilling(): Promise<void> {
+    if (!boardId) return;
+    setBillingLoading(true);
+    setBillingNotice(null);
+    try {
+      const status = await api<BillingStatus>(`/v1/boards/${boardId}/billing`, {
+        headers: authHeaders(userId, true, token),
+      });
+      setBilling(status);
+      setBillingNotice(status.active ? "Оплата подтверждена" : "Платёж ещё не подтверждён");
+    } catch (cause) {
+      setBillingNotice(cause instanceof Error ? cause.message : "Не удалось обновить оплату");
+    } finally {
+      setBillingLoading(false);
+    }
+  }
+
+  async function openBillingInvoice(): Promise<void> {
+    if (!boardId) return;
+    setBillingLoading(true);
+    setBillingNotice(null);
+    try {
+      const invoice = await api<InvoiceResponse>(`/v1/boards/${boardId}/billing/invoice`, {
+        method: "POST",
+        headers: authHeaders(userId, true, token),
+      });
+      const openLink = window.Telegram?.WebApp?.openLink;
+      if (openLink) openLink(invoice.invoice_link);
+      else window.open(invoice.invoice_link, "_blank", "noopener,noreferrer");
+      setBillingNotice("Счёт открыт. После оплаты нажми «Обновить».");
+    } catch (cause) {
+      setBillingNotice(cause instanceof Error ? cause.message : "Не удалось создать счёт");
+    } finally {
+      setBillingLoading(false);
+    }
+  }
 
   async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
     if (!boardId || tab === "subscriptions") return;
@@ -446,6 +517,38 @@ export default function App(): JSX.Element {
           </button>
         ))}
       </nav>
+
+      {admin && billing ? (
+        <section className="billing">
+          <div className="billing__head">
+            <div>
+              <h2>Оплата доски</h2>
+              <p className="hint">
+                {billing.active
+                  ? `Доступ активен до ${new Date(billing.expires_at ?? "").toLocaleDateString("ru-RU")}`
+                  : "Оплата ещё не активирована"} · {billing.price_stars} {billing.currency} / {billing.period_days} дней
+              </p>
+              <p className="hint">
+                {billing.enforced
+                  ? "После окончания оплаты участникам доступ закрывается."
+                  : "Тестовый режим: оплата работает, но доступ пока не блокируется."}
+              </p>
+            </div>
+            <span className={`badge badge--${billing.active ? "active" : "expired"}`}>
+              {billing.active ? "active" : "inactive"}
+            </span>
+          </div>
+          <div className="billing__actions">
+            <button type="button" onClick={() => void openBillingInvoice()} disabled={billingLoading}>
+              Получить счёт
+            </button>
+            <button type="button" onClick={() => void refreshBilling()} disabled={billingLoading}>
+              Обновить
+            </button>
+          </div>
+          {billingNotice ? <p className="hint">{billingNotice}</p> : null}
+        </section>
+      ) : null}
 
       {tab === "catalog" && board ? (
         <section className="filters">

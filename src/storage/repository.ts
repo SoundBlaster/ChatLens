@@ -27,6 +27,34 @@ export interface CreateBoardInput {
   now: string;
 }
 
+export interface Payment {
+  telegramPaymentChargeId: string;
+  providerPaymentChargeId: string | null;
+  boardId: string;
+  telegramUserId: string;
+  amount: number;
+  currency: string;
+  paidAt: string;
+  expiresAt: string;
+  refundedAt: string | null;
+}
+
+export interface RecordPaymentInput {
+  boardId: string;
+  telegramUserId: string;
+  amount: number;
+  currency: string;
+  telegramPaymentChargeId: string;
+  providerPaymentChargeId: string | null;
+  reportedExpiresAt?: string | null;
+  now: Date;
+}
+
+export type RecordPaymentOutcome =
+  | { status: "recorded"; payment: Payment }
+  | { status: "duplicate"; payment: Payment }
+  | { status: "board_missing" };
+
 export interface OccurrenceInput {
   board: Board;
   chatId: string;
@@ -35,6 +63,7 @@ export interface OccurrenceInput {
   sourceDate: string;
   authorKey: string | null;
   entity: Entity;
+  evictOverQuota?: boolean;
   now: Date;
 }
 
@@ -135,6 +164,10 @@ export interface Repository {
 
   createBoard(input: CreateBoardInput): Promise<Board>;
   getBoard(boardId: string): Promise<Board | null>;
+  recordPayment(input: RecordPaymentInput): Promise<RecordPaymentOutcome>;
+  getPayment(telegramPaymentChargeId: string): Promise<Payment | null>;
+  refundPayment(telegramPaymentChargeId: string, now: Date): Promise<Payment | null>;
+  listPayments(boardId: string): Promise<Payment[]>;
   findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null>;
   updateBoardConfig(
     boardId: string,

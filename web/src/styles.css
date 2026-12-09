@@ -87,6 +87,11 @@ select {
   flex: 1 1 140px;
 }
 
+.filters select {
+  flex-basis: 160px;
+  min-width: 160px;
+}
+
 button {
   cursor: pointer;
 }
@@ -230,7 +235,8 @@ button:disabled {
 
 .badge--hidden,
 .badge--rejected,
-.badge--expired {
+.badge--expired,
+.badge--evicted {
   color: var(--muted);
 }
 
@@ -336,4 +342,37 @@ button:disabled {
   .card__foot {
     align-items: flex-start;
   }
+}
+
+.billing {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.billing__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.billing h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.billing .hint {
+  margin: 4px 0 0;
+}
+
+.billing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

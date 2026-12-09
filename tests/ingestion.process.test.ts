@@ -90,6 +90,22 @@ describe("processUpdate", () => {
     expect(result.hidden).toBe(1);
   });
 
+  it("evicts the oldest live listing when the author quota is full", async () => {
+    const repo = new SqliteRepository();
+    const cfg = config();
+    cfg.publication.max_active_per_author = 1;
+    const board = await repo.createBoard({ config: cfg, secret: "secret", now: NOW.toISOString() });
+    await processUpdate(repo, withUrl("https://example.com/item/1"), NOW);
+    const second = withUrl("https://example.com/item/2");
+    second.message!.message_id = 2;
+    const result = await processUpdate(repo, second, NOW);
+    expect(result.inserted).toBe(1);
+    const catalog = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 });
+    expect(catalog.items).toHaveLength(1);
+    expect(catalog.items[0]?.canonicalUrl).toBe("https://example.com/item/2");
+    expect((await repo.listOccurrences(board.id, board.chatId, 1))[0]?.visibility).toBe("evicted");
+  });
+
   it("quarantines unknown authors as pending", async () => {
     const { repo, board } = await setup();
     const update = withUrl();
@@ -99,6 +115,20 @@ describe("processUpdate", () => {
       0,
     );
     expect((await repo.listOccurrences(board.id, board.chatId, 1))[0]?.visibility).toBe("pending");
+  });
+
+  it("routes only messages from the configured topic", async () => {
+    const repo = new SqliteRepository();
+    const cfg = config();
+    cfg.source = { chat_id: "-1001", topic_id: "77" };
+    const board = await repo.createBoard({ config: cfg, secret: "secret", now: NOW.toISOString() });
+    const wrong = withUrl();
+    wrong.message!.message_thread_id = 88;
+    expect(await processUpdate(repo, wrong, NOW)).toMatchObject({ matched: false, inserted: 0 });
+    const right = withUrl();
+    right.message!.message_thread_id = 77;
+    expect((await processUpdate(repo, right, NOW)).inserted).toBe(1);
+    expect((await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 })).items).toHaveLength(1);
   });
 
   it("drops disallowed domains", async () => {

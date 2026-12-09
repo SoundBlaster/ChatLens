@@ -13,9 +13,14 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
 | Telegram webhook mode | `TELEGRAM_MODE=webhook` validates HTTPS URL/secret, rejects missing config, and calls `setWebhook` with allowed updates; polling remains the production mode. Unit coverage only; no production `setWebhook` smoke |
-| `CL-SPEC-0003`/`CL-SPEC-0007` acceptance evidence | shape + semantic validation clean; 10/10 and 11/11 criteria; sidecars regenerated |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **2 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
-| `npm test` (`vitest run`) | 21 files, **122 passed**, 10 PG skipped |
+| `CL-SPEC-0002/0004/0007/0008` acceptance evidence | shape + semantic validation clean; 6/6, 12/12, 11/11 and 6/6 criteria; sidecars regenerated |
+| billing unit/API/storage | `tests/domain.billing.test.ts` (5), `tests/billing.service.test.ts` (9), `tests/api.billing.test.ts` (6), SQLite/PG payment tests; wrong payer/amount, replay, expiry gating, invoice non-activation, self-hosted 404, refund recomputation |
+| billing webhook wiring | `pre_checkout_query` answered and `successful_payment` recorded after signed payload/amount/payer checks; polling and webhook modes share the service |
+| billing UI | admin-only status/invoice panel in the Mini App; `BILLING_ENFORCE=0` keeps access open for staged testing, `1` enables read-only/closed; screenshots checked at 234/312/375/768 |
+| billing layout screenshots | `/tmp/chatlens-shots-billing3` at 234/312/375/768; panel, buttons and select controls fit, select text no longer clipped |
+| quota eviction screenshots | `/tmp/chatlens-shots-quota` at 234/312/375/768; «Мои» shows 5 active cards plus an `evicted` badge for the oldest item, no horizontal overflow or clipped controls |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **3 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, admin billing panel, no overflow at 234/312/375/768 |
+| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **152 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -27,24 +32,23 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
 | subscription filter recheck | live enrichment jobs re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false` |
 | enrichment transport fix + live push | fixed Node `{all:true}` lookup in SSRF transport; `spb.hh.ru` fetched, salary 100000–140000 extracted, matching notification job sent (`done`); membership `null` now retries; bot delivery observed |
-| real notification smoke | operator confirmed bot delivery, including a title with quotes, after freeing the per-author quota (5 active). End-to-end: ingest → enrich → post-enrichment filter → notification worker → `sendMessage` |
+| real notification smoke | operator confirmed bot delivery, including a title with quotes, after making room in the per-author quota (before automatic eviction). End-to-end: ingest → enrich → post-enrichment filter → notification worker → `sendMessage` |
 | JSON-LD HTML entities | `src/sources/metadata.ts` now decodes entities in JSON-LD strings (`&quot;`, `&amp;`); regression test added; prod publication title repaired in place |
 | prod subscription UI deploy | commits `3fb9f73` (UI) + `9b11673` (filter recheck); `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
-| `TEST_DATABASE_URL=... npm run test:pg` | 10 tests passed against a real `postgres:16-alpine` container |
+| `TEST_DATABASE_URL=... npm run test:pg` | 11 tests passed against a real `postgres:16-alpine` container |
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
-(SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 16,
-workers 13 (enrichment 3 + notifications 10) = 122 default; plus `storage.pg` 10
-gated by `TEST_DATABASE_URL` (skipped by default).
+Test breakdown: 152 default SQLite/unit/API tests across 23 executed files; plus
+`storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
+against the local `postgres:16-alpine`). Playwright browser e2e is 3 passed.
 
-No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
-contains the Mini App subscription UI; commit `7efa1aa` fixes the SSRF transport
-lookup, post-enrichment filter recheck and membership retry. The current slice
-adds JSON-LD HTML-entity decoding and Playwright browser e2e; API is deployed,
-e2e/entity changes are not committed yet.
+No linter is configured yet; `tsc --noEmit` is the static gate. Commits
+`7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
+SSRF/filter/membership fixes, subscription UI, JSON-LD/e2e and webhook mode. The
+current uncommitted slice adds Stars billing/entitlement and automatic live quota
+eviction; no production billing smoke or deployment yet.
 
 ## Implemented (maps to specs)
 
@@ -63,8 +67,9 @@ e2e/entity changes are not committed yet.
 - `CL-SPEC-0004 Ingestion`: UTF-16 URL entity extraction (text, text_link,
   caption_entities), HTTPS normalization (tracking stripped, semantic query
   kept, credentials/nonstandard ports rejected, domain allowlist), transactional
-  upsert, duplicate suppression, edit reconciliation, per-author quota, TTL,
-  unknown-author quarantine.
+  upsert, duplicate suppression, edit reconciliation, per-author quota with live
+  eviction of the oldest active/pending Publications, TTL, unknown-author
+  quarantine.
 - `CL-SPEC-0005 Backfill`: local import service with counters
   (read/skipped/link/duplicate/expired/published/errors), idempotent repeats,
   expired history not published and not charged to quota.
@@ -76,6 +81,13 @@ e2e/entity changes are not committed yet.
   publications, excluding the board secret; `POST /v1/boards/:id/import-bundle`
   imports it idempotently (synthetic deterministic message ids) into another
   board.
+- `CL-SPEC-0008 Billing`: `GET /v1/boards/:id/billing` and
+  `POST /v1/boards/:id/billing/invoice` (cloud only, Administrator);
+  HMAC-signed 128-byte XTR payload bound to Board/payer/amount; pre-checkout
+  validation; `successful_payment` verification and unique charge id; one-time
+  30-day entitlement with reported subscription expiration when available;
+  expired Board read-only for Administrators/closed to Members; self-hosted
+  routes absent; refund reconciliation CLI.
 - Board uniqueness: one Board per `(chat_id, topic_id)` enforced by a unique
   index on both stores; a duplicate returns 409.
 - Typed catalog filters per template (product: category/condition/location/
@@ -107,7 +119,7 @@ e2e/entity changes are not committed yet.
   notification; live filters are rechecked after enrichment, history import never
   notifies. Mini App saves/opt-in/reload/delete is covered by browser e2e. Spec
   now has 11 evidence-backed acceptance criteria, 8 BDD scenarios and documented
-  quota/bot-start/metadata limits. Tests: `tests/domain.subscriptions.test.ts`,
+  eviction/bot-start/metadata limits. Tests: `tests/domain.subscriptions.test.ts`,
   `tests/worker.notifications.test.ts`, `e2e/browser.e2e.ts`, storage/API additions.
 - `CL-SPEC-0007 UI`: Mini App tab «Подписки» with per-template typed filters,
   explicit opt-in toggle, save/delete, saved/inactive status and bot-start hint;
@@ -124,8 +136,9 @@ e2e/entity changes are not committed yet.
   (`TELEGRAM_FAKE_AUTH=0`); `channel_post`/`edited_channel_post` are accepted by
   ingestion. Tested with a fake HTTP transport and a fake membership checker.
 - Storage: `Repository` interface with `PgRepository` (PostgreSQL schema,
-  migrations on startup, `SELECT ... FOR UPDATE` board lock for quota) and
-  `SqliteRepository` fallback; factory picks PG when `DATABASE_URL` is set.
+  migrations on startup, `SELECT ... FOR UPDATE` board lock for quota and live
+  eviction) and `SqliteRepository` fallback; factory picks PG when
+  `DATABASE_URL` is set.
 - Scaffold: health `/health/live` and `/health/ready` (reports `engine`),
   schema + indexes on both stores.
 
@@ -152,9 +165,10 @@ subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI, opt
 webhook-mode registration.
 
 Next:
-1. Commit the webhook-mode slice.
-2. Real Telegram webhook smoke (optional; polling remains the production path).
-3. **Billing / entitlement — last (explicit decision).**
+1. Commit the billing/entitlement and live quota eviction slice.
+2. Live Telegram Stars smoke and production billing enablement require explicit
+   operator approval; keep `BILLING_ENFORCE=0` until the payment is verified.
+3. Add rate limiting/CSRF before public exposure, then enable enforcement.
 
 Current operational nuances: `docs/OPERATIONS.md`.
 
@@ -164,11 +178,15 @@ Current operational nuances: `docs/OPERATIONS.md`.
   smoke-checked manually.
 - Real Telegram notification delivery was confirmed by the operator, including a
   quoted title; message exactly-once remains an API limitation.
-- If an author already has `max_active_per_author` active publications, new live
-  messages are skipped without a user-facing notice; old listings must be
-  hidden/expired or the board quota raised before reposting.
+- At `max_active_per_author`, live ingestion marks the oldest active/pending
+  Publication `evicted` and publishes the new one; the source Telegram message is
+  retained and the evicted card disappears from the catalog. History import still
+  skips over-quota records instead of evicting live data.
 - Webhook mode has unit coverage but no production `setWebhook` smoke yet.
-- Stars billing/entitlement, rate limiting, CSRF.
+- Billing UI is admin-only; there is no member-facing payment prompt.
+- `BILLING_ENFORCE` defaults to `0`; enable it only after live payment testing.
+- Recurring Stars subscriptions/cancellation and live payment smoke are pending.
+- Rate limiting and CSRF protection are pending.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
   entities are decoded during extraction; `hh.ru` normally
   enriches but DDoS-Guard can intermittently return 403/timeout (`unknown`), so a
@@ -180,4 +198,5 @@ Current operational nuances: `docs/OPERATIONS.md`.
 
 Bot API history/deletion limits, sendMessage exactly-once ambiguity, the need for
 the Member to have started the bot before delivery, external site availability,
-and payment reconciliation remain as documented in `CL-SPEC-0001`.
+and recurring payment reconciliation remain as documented in `CL-SPEC-0001`
+and `CL-SPEC-0008`.

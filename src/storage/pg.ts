@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import type { Pool as PoolType, PoolClient as PoolClientType, QueryResultRow } from "pg";
 import { expiresAt, initialVisibility, isExpired } from "../domain/lifecycle.js";
+import { nextBillingExpiry } from "../domain/billing.js";
 import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../domain/types.js";
 import type {
   CatalogCursor,
@@ -16,6 +17,9 @@ import type {
   Listing,
   NotificationJob,
   OccurrenceInput,
+  Payment,
+  RecordPaymentInput,
+  RecordPaymentOutcome,
   Repository,
   Subscription,
   UpsertOutcome,
@@ -31,6 +35,7 @@ CREATE TABLE IF NOT EXISTS boards (
   config jsonb NOT NULL,
   secret text NOT NULL,
   billing_state text NOT NULL,
+  billing_expires_at timestamptz,
   created_at timestamptz NOT NULL
 );
 
@@ -44,6 +49,21 @@ CREATE TABLE IF NOT EXISTS board_configs (
   created_at timestamptz NOT NULL,
   PRIMARY KEY (board_id, version)
 );
+
+CREATE TABLE IF NOT EXISTS payments (
+  telegram_payment_charge_id text PRIMARY KEY,
+  provider_payment_charge_id text,
+  board_id uuid NOT NULL REFERENCES boards(id),
+  telegram_user_id text NOT NULL,
+  amount integer NOT NULL,
+  currency text NOT NULL,
+  paid_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  refunded_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS payments_board
+  ON payments (board_id, expires_at);
 
 CREATE TABLE IF NOT EXISTS source_events (
   id bigserial PRIMARY KEY,
@@ -135,6 +155,10 @@ function iso(value: unknown): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
+function nullableIso(value: unknown): string | null {
+  return value === null || value === undefined ? null : iso(value);
+}
+
 function toListing(row: QueryResultRow): Listing {
   return {
     id: String(row["id"]),
@@ -160,7 +184,26 @@ function boardFromRow(row: QueryResultRow): Board {
     config: row["config"] as BoardConfig,
     secret: String(row["secret"]),
     billingState: String(row["billing_state"]),
+    billingExpiresAt: nullableIso(row["billing_expires_at"]),
     createdAt: iso(row["created_at"]),
+  };
+}
+
+function toPayment(row: QueryResultRow): Payment {
+  return {
+    telegramPaymentChargeId: String(row["telegram_payment_charge_id"]),
+    providerPaymentChargeId:
+      row["provider_payment_charge_id"] === null ||
+      row["provider_payment_charge_id"] === undefined
+        ? null
+        : String(row["provider_payment_charge_id"]),
+    boardId: String(row["board_id"]),
+    telegramUserId: String(row["telegram_user_id"]),
+    amount: Number(row["amount"]),
+    currency: String(row["currency"]),
+    paidAt: iso(row["paid_at"]),
+    expiresAt: iso(row["expires_at"]),
+    refundedAt: nullableIso(row["refunded_at"]),
   };
 }
 
@@ -189,6 +232,9 @@ export class PgRepository implements Repository {
 
   private async migrate(): Promise<void> {
     await this.pool.query(SCHEMA);
+    await this.pool.query(
+      "ALTER TABLE boards ADD COLUMN IF NOT EXISTS billing_expires_at timestamptz",
+    );
   }
 
   private async transaction<T>(fn: (client: PoolClientType) => Promise<T>): Promise<T> {
@@ -213,8 +259,18 @@ export class PgRepository implements Repository {
     try {
       await this.transaction(async (client) => {
         await client.query(
-          "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-          [id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now],
+          "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, billing_expires_at, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          [
+            id,
+            config.source.chat_id,
+            topicId,
+            1,
+            JSON.stringify(config),
+            input.secret,
+            "inactive",
+            null,
+            input.now,
+          ],
         );
         await client.query(
           "INSERT INTO board_configs (board_id, version, config, created_at) VALUES ($1,$2,$3,$4)",
@@ -234,7 +290,8 @@ export class PgRepository implements Repository {
       configVersion: 1,
       config,
       secret: input.secret,
-      billingState: "active",
+      billingState: "inactive",
+      billingExpiresAt: null,
       createdAt: input.now,
     };
   }
@@ -242,6 +299,123 @@ export class PgRepository implements Repository {
   async getBoard(boardId: string): Promise<Board | null> {
     const result = await this.pool.query("SELECT * FROM boards WHERE id = $1", [boardId]);
     return result.rowCount ? boardFromRow(result.rows[0]!) : null;
+  }
+
+  async recordPayment(input: RecordPaymentInput): Promise<RecordPaymentOutcome> {
+    return this.transaction(async (client) => {
+      const board = await client.query(
+        "SELECT id, billing_expires_at FROM boards WHERE id = $1 FOR UPDATE",
+        [input.boardId],
+      );
+      if (!board.rowCount) return { status: "board_missing" } as const;
+      const existing = await client.query(
+        "SELECT * FROM payments WHERE telegram_payment_charge_id = $1",
+        [input.telegramPaymentChargeId],
+      );
+      if (existing.rowCount) {
+        return { status: "duplicate", payment: toPayment(existing.rows[0]!) } as const;
+      }
+      const maximum = await client.query(
+        "SELECT MAX(expires_at) AS max_expires FROM payments WHERE board_id = $1 AND refunded_at IS NULL",
+        [input.boardId],
+      );
+      const maxExpires = nullableIso(maximum.rows[0]?.["max_expires"]);
+      const boardExpires = nullableIso(board.rows[0]!["billing_expires_at"]);
+      const current =
+        maxExpires && boardExpires
+          ? Date.parse(maxExpires) >= Date.parse(boardExpires)
+            ? maxExpires
+            : boardExpires
+          : (maxExpires ?? boardExpires);
+      const reported =
+        input.reportedExpiresAt && Date.parse(input.reportedExpiresAt) > input.now.getTime()
+          ? input.reportedExpiresAt
+          : null;
+      const expiresAt = reported ?? nextBillingExpiry(current, input.now);
+      const boardExpiresAt =
+        current && Date.parse(current) > Date.parse(expiresAt) ? current : expiresAt;
+      const paidAt = input.now.toISOString();
+      await client.query(
+        "INSERT INTO payments (telegram_payment_charge_id, provider_payment_charge_id, board_id, telegram_user_id, amount, currency, paid_at, expires_at, refunded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL)",
+        [
+          input.telegramPaymentChargeId,
+          input.providerPaymentChargeId,
+          input.boardId,
+          input.telegramUserId,
+          input.amount,
+          input.currency,
+          paidAt,
+          expiresAt,
+        ],
+      );
+      await client.query(
+        "UPDATE boards SET billing_state = 'active', billing_expires_at = $1 WHERE id = $2",
+        [boardExpiresAt, input.boardId],
+      );
+      return {
+        status: "recorded",
+        payment: {
+          telegramPaymentChargeId: input.telegramPaymentChargeId,
+          providerPaymentChargeId: input.providerPaymentChargeId,
+          boardId: input.boardId,
+          telegramUserId: input.telegramUserId,
+          amount: input.amount,
+          currency: input.currency,
+          paidAt,
+          expiresAt,
+          refundedAt: null,
+        },
+      } as const;
+    });
+  }
+
+  async getPayment(telegramPaymentChargeId: string): Promise<Payment | null> {
+    const result = await this.pool.query(
+      "SELECT * FROM payments WHERE telegram_payment_charge_id = $1",
+      [telegramPaymentChargeId],
+    );
+    return result.rowCount ? toPayment(result.rows[0]!) : null;
+  }
+
+  async refundPayment(telegramPaymentChargeId: string, now: Date): Promise<Payment | null> {
+    return this.transaction(async (client) => {
+      const found = await client.query(
+        "SELECT * FROM payments WHERE telegram_payment_charge_id = $1",
+        [telegramPaymentChargeId],
+      );
+      if (!found.rowCount) return null;
+      const payment = found.rows[0]!;
+      const boardId = String(payment["board_id"]);
+      await client.query("SELECT id FROM boards WHERE id = $1 FOR UPDATE", [boardId]);
+      const refundedAt = payment["refunded_at"] ?? now;
+      if (!payment["refunded_at"]) {
+        await client.query(
+          "UPDATE payments SET refunded_at = $1 WHERE telegram_payment_charge_id = $2",
+          [now, telegramPaymentChargeId],
+        );
+      }
+      const remaining = await client.query(
+        "SELECT paid_at FROM payments WHERE board_id = $1 AND refunded_at IS NULL ORDER BY paid_at",
+        [boardId],
+      );
+      let expiresAt: string | null = null;
+      for (const row of remaining.rows) {
+        expiresAt = nextBillingExpiry(expiresAt, new Date(iso(row["paid_at"])));
+      }
+      await client.query(
+        "UPDATE boards SET billing_state = $1, billing_expires_at = $2 WHERE id = $3",
+        [expiresAt ? "active" : "inactive", expiresAt, boardId],
+      );
+      return toPayment({ ...payment, refunded_at: refundedAt });
+    });
+  }
+
+  async listPayments(boardId: string): Promise<Payment[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM payments WHERE board_id = $1 ORDER BY paid_at",
+      [boardId],
+    );
+    return result.rows.map(toPayment);
   }
 
   async findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null> {
@@ -314,16 +488,6 @@ export class PgRepository implements Repository {
       const expires = expiresAt(new Date(input.sourceDate), input.board.config.publication.ttl_seconds);
       const expired = isExpired(expires, input.now);
 
-      if (!expired && input.authorKey) {
-        const count = await client.query(
-          "SELECT COUNT(*) AS n FROM publications WHERE board_id = $1 AND author_key = $2 AND visibility IN ('active','pending') AND expires_at > $3",
-          [input.board.id, input.authorKey, input.now.toISOString()],
-        );
-        if (Number(count.rows[0]!["n"]) >= input.board.config.publication.max_active_per_author) {
-          return { status: "quota" };
-        }
-      }
-
       let visibility: Visibility;
       if (input.authorKey === null) {
         visibility = expired ? "expired" : "pending";
@@ -333,6 +497,27 @@ export class PgRepository implements Repository {
           expires,
           input.now,
         );
+      }
+
+      if (!expired && input.authorKey) {
+        const nowIso = input.now.toISOString();
+        const count = await client.query(
+          "SELECT COUNT(*) AS n FROM publications WHERE board_id = $1 AND author_key = $2 AND visibility IN ('active','pending') AND expires_at > $3",
+          [input.board.id, input.authorKey, nowIso],
+        );
+        const activeCount = Number(count.rows[0]!["n"]);
+        const limit = input.board.config.publication.max_active_per_author;
+        if (activeCount >= limit) {
+          if (visibility === "active" && input.evictOverQuota) {
+            const excess = activeCount - limit + 1;
+            await client.query(
+              "UPDATE publications SET visibility = 'evicted', updated_at = $1 WHERE id IN (SELECT id FROM publications WHERE board_id = $2 AND author_key = $3 AND visibility IN ('active','pending') AND expires_at > $4 ORDER BY source_date ASC, id ASC LIMIT $5)",
+              [nowIso, input.board.id, input.authorKey, nowIso, excess],
+            );
+          } else {
+            return { status: "quota" };
+          }
+        }
       }
 
       const id = randomUUID();

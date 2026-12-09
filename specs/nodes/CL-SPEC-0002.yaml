@@ -32,17 +32,30 @@ acceptance_evidence:
     tests/api.test.ts `requires an administrator to create a board` rejects
     creation without `x-fake-admin: 1` with 403 (vitest). This is the local fake
     admin gate only; real getChatMember verification is pending (BLOCKERS B2).
-- criterion: 'Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.'
+- criterion: 'Forged and stale initData are rejected during Board creation.'
   evidence: >-
-    tests/domain.config.test.ts rejects unknown fields, an invalid domain,
-    ttl_seconds 0 and max_active_per_author 0; tests/api.test.ts
-    `rejects invalid configuration` returns 422 for an unknown field.
+    tests/domain.auth.test.ts rejects forged HMAC and stale auth_date;
+    tests/api.test.ts `verifies initData and rejects forged input` returns 401 at
+    the auth endpoint. Membership verification for Board creation is also checked
+    through the session/membership tests.
 - criterion: 'A configuration change produces a new immutable BoardConfig version.'
   evidence: >-
     tests/api.test.ts `versions configuration changes and rejects stale versions`
     PATCHes with expectedVersion 1, gets version 2, and a second PATCH with
     expectedVersion 1 is rejected with 409; the previous config row stays in
     board_configs.
+- criterion: 'Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.'
+  evidence: >-
+    tests/domain.config.test.ts rejects unknown fields, an invalid domain,
+    ttl_seconds 0 and max_active_per_author 0; tests/api.test.ts
+    `rejects invalid configuration` returns 422 for an unknown field.
+- criterion: 'A revoked administrator and an operation aimed at the wrong topic are denied.'
+  evidence: >-
+    tests/api.session.test.ts `creates a board for verified admins and denies
+    plain members` denies creation after the administrator becomes a plain member
+    and after membership returns null. tests/ingestion.process.test.ts `routes
+    only messages from the configured topic` ignores a message from another topic
+    and accepts only the configured topic.
 - criterion: 'A second Board for the same chat/topic is rejected with a conflict.'
   evidence: >-
     tests/api.test.ts `rejects a second board for the same chat/topic` returns 409;
@@ -60,7 +73,7 @@ specification:
     - Immutable BoardConfig versions; each change creates a new version.
     - Strict schema validation that rejects unknown fields and invalid values.
     - Rule changes apply to future ingestion; an explicit rebuild recalculates TTL and filters for existing records while preserving manual hides.
-    - A quota reduction never deletes existing records; it blocks new records until the Board is under the limit.
+    - A quota reduction does not immediately rewrite existing records; the next live insert evicts oldest active/pending records until the Board is under the limit.
     out:
     - Message ingestion, catalog rendering, billing and notification delivery.
   behavior:

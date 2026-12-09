@@ -64,14 +64,19 @@ async function importListing(
   expect((await response.json()) as { imported: number }).toMatchObject({ imported: 1 });
 }
 
-async function openBoard(page: Page, boardId: string, tab?: string): Promise<void> {
+async function openBoard(
+  page: Page,
+  boardId: string,
+  tab?: string,
+  admin = false,
+): Promise<void> {
   await page.addInitScript(
-    ({ id, user }) => {
+    ({ id, user, isAdmin }) => {
       localStorage.setItem("chatlens.board", id);
       localStorage.setItem("chatlens.user", user);
-      localStorage.setItem("chatlens.admin", "0");
+      localStorage.setItem("chatlens.admin", isAdmin ? "1" : "0");
     },
-    { id: boardId, user: USER_ID },
+    { id: boardId, user: USER_ID, isAdmin: admin },
   );
   const suffix = tab ? `&tab=${tab}` : "";
   await page.goto(`/?board=${boardId}${suffix}`);
@@ -146,6 +151,24 @@ test("renders both templates, ignores unknown fields and isolates boards", async
   await expect(page.getByText("bikes")).toBeVisible();
   await expect(page.getByText('Backend Engineer "E2E"')).toHaveCount(0);
   await expect(page.getByText("SHOULD_NOT_RENDER")).toHaveCount(0);
+  await expectNoOverflow(page);
+});
+
+test("shows the billing panel to the administrator without blocking access", async ({
+  page,
+  request,
+}) => {
+  const board = await createBoard(request, "Billing E2E", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Billing role", company: "Acme" },
+    "billing",
+  );
+  await openBoard(page, board.boardId, undefined, true);
+  await expect(page.getByRole("heading", { name: "Оплата доски" })).toBeVisible();
+  await expect(page.getByText(/Тестовый режим/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Получить счёт" })).toBeVisible();
   await expectNoOverflow(page);
 });
 

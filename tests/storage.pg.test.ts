@@ -77,15 +77,39 @@ describePg("PgRepository", () => {
     expect(await repo.listOccurrences(board.id, board.chatId, 1)).toHaveLength(1);
   });
 
-  it("enforces quota and ignores expired records for quota", async () => {
+  it("evicts the oldest live occurrence over quota and still skips non-evicting inserts", async () => {
     const board = await boardWith({ max_active_per_author: 1 });
-    expect((await repo.upsertOccurrence(occurrence(board, { messageId: 1 }))).status).toBe(
+    const first = await repo.upsertOccurrence(
+      occurrence(board, { messageId: 1, evictOverQuota: true }),
+    );
+    expect(first.status).toBe("inserted");
+    expect(
+      (
+        await repo.upsertOccurrence(
+          occurrence(board, {
+            messageId: 2,
+            canonicalUrl: "https://example.com/item/2",
+            evictOverQuota: true,
+          }),
+        )
+      ).status,
+    ).toBe("inserted");
+    expect((await repo.getPublication(board.id, first.id!))?.visibility).toBe("evicted");
+    const catalog = await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 });
+    expect(catalog.items).toHaveLength(1);
+    expect(catalog.items[0]?.messageId).toBe(2);
+
+    const skippedBoard = await boardWith({ max_active_per_author: 1 });
+    expect((await repo.upsertOccurrence(occurrence(skippedBoard, { messageId: 1 }))).status).toBe(
       "inserted",
     );
     expect(
       (
         await repo.upsertOccurrence(
-          occurrence(board, { messageId: 2, canonicalUrl: "https://example.com/item/2" }),
+          occurrence(skippedBoard, {
+            messageId: 2,
+            canonicalUrl: "https://example.com/item/2",
+          }),
         )
       ).status,
     ).toBe("quota");
@@ -250,6 +274,42 @@ describePg("PgRepository", () => {
     const after = await repo.getPublication(board.id, publication.id!);
     expect(after?.sourceStatus).toBe("available");
     expect(after?.entity).toMatchObject({ company: "Acme" });
+  });
+
+  it("records, deduplicates and refunds billing payments", async () => {
+    const board = await boardWith();
+    const first = await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: `charge-${nextId()}`,
+      providerPaymentChargeId: null,
+      now: NOW,
+    });
+    expect(first.status).toBe("recorded");
+    if (first.status !== "recorded") throw new Error("payment was not recorded");
+    const duplicate = await repo.recordPayment({
+      boardId: board.id,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: first.payment.telegramPaymentChargeId,
+      providerPaymentChargeId: null,
+      now: new Date("2026-06-02T12:00:00Z"),
+    });
+    expect(duplicate.status).toBe("duplicate");
+    const paid = await repo.getBoard(board.id);
+    expect(paid?.billingState).toBe("active");
+    expect(paid?.billingExpiresAt).toBe("2026-07-01T12:00:00.000Z");
+    const refunded = await repo.refundPayment(
+      first.payment.telegramPaymentChargeId,
+      new Date("2026-06-02T12:00:00Z"),
+    );
+    expect(refunded?.refundedAt).toBeTruthy();
+    const closed = await repo.getBoard(board.id);
+    expect(closed?.billingState).toBe("inactive");
+    expect(closed?.billingExpiresAt).toBeNull();
   });
 
   it("upserts subscriptions and leases deduplicated notifications", async () => {

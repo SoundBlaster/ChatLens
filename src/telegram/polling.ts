@@ -1,5 +1,5 @@
 import type { TelegramUpdate } from "../domain/types.js";
-import { handleWebhook } from "../ingestion/webhook.js";
+import { handleWebhook, type BillingUpdateHandler } from "../ingestion/webhook.js";
 import type { Repository } from "../storage/repository.js";
 import type { TelegramApi } from "./api.js";
 
@@ -7,6 +7,7 @@ export interface PollingOptions {
   api: Pick<TelegramApi, "getUpdates">;
   repo: Repository;
   instance: string;
+  billing?: BillingUpdateHandler;
   now?: () => Date;
   timeoutSeconds?: number;
   retryDelayMs?: number;
@@ -31,7 +32,13 @@ export async function runPolling(options: PollingOptions): Promise<void> {
       const updates = await options.api.getUpdates({ offset, timeout });
       for (const update of updates) {
         if (update.update_id >= offset) offset = update.update_id + 1;
-        const outcome = await handleWebhook(options.repo, options.instance, update, now());
+        const outcome = await handleWebhook(
+          options.repo,
+          options.instance,
+          update,
+          now(),
+          options.billing,
+        );
         options.onUpdate?.(update);
         log(
           `telegram update ${update.update_id}: ${

@@ -2,7 +2,7 @@ id: CL-SPEC-0007
 title: 'ChatLens — Subscriptions and Notifications'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T19:20:00Z'
+updated_at: '2026-12-09T21:00:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -95,8 +95,8 @@ acceptance_evidence:
     end-to-end smoke on 2026-12-09 confirmed a fresh live Listing reached
     available/active, the post-enrichment filter recheck matched salary, the
     notification job reached done and the opted-in Member received the Telegram
-    message; a later quoted-title delivery was also confirmed after freeing the
-    per-author quota.
+    message; a later quoted-title delivery was also confirmed after making room
+    in the per-author quota (before automatic eviction was introduced).
 specification:
   objective: >-
     Let a Member save a typed filter and, after explicit opt-in, receive bot
@@ -117,16 +117,16 @@ specification:
   - A Notification is tied to a Listing that is visible under the current Visibility and SourceStatus rules.
   - Opt-in is per Member; saving a filter alone does not authorize delivery.
   - The Mini App shows the saved filter, opt-in state and enabled/disabled status, and supports save and delete for the current Board.
-  - Only an accepted active Listing is a Notification candidate; a live message skipped by ingestion, quota or moderation never produces one.
+  - Only an accepted active Listing is a Notification candidate; an evicted or otherwise non-active Listing never produces a new Notification.
   constraints:
   - Delivery is attempted only while the Member still has access to the Board.
   - The Member must have started the bot before Telegram can deliver a Notification.
-  - The per-author active-publication quota can prevent a live message from becoming a Listing, in which case no Notification is produced.
+  - Live over-quota ingestion evicts the oldest active/pending Listing; only the newly inserted active Listing can produce a Notification.
   - A crash between send and state write can duplicate a Notification; the system records delivery state and documents the gap.
   known_limits:
   - Telegram sendMessage has no end-to-end exactly-once guarantee; a retry after a crash can duplicate a Notification.
   - A Member must start the bot; without that, delivery is impossible and the failure is observable in job state.
-  - If the Author already has max_active_per_author active publications, a new live message is skipped without a Notification; the Author must hide/expire old Listings or repost after raising quota.
+  - At max_active_per_author, a new live Listing evicts the oldest one instead of being skipped; the evicted Listing receives no new Notification and its catalog card disappears.
   - Filter fields depend on source metadata; an unavailable field can prevent a match, and anti-bot responses are never bypassed.
   bdd_scenarios:
   - id: CL-SUB-001
@@ -181,14 +181,13 @@ specification:
     - When the Member deletes the subscription
     - Then the saved filter is removed and no future Notification is authorized
   - id: CL-SUB-008
-    scenario: Quota-skipped live message sends no Notification
+    scenario: Quota eviction keeps notifications on the newest Listing
     steps:
     - Given an Author already has max_active_per_author active Listings
     - When the Author posts a new matching live message
-    - Then the message is skipped and no Listing is created
-    - And no Notification is sent
-    - When the Author frees quota and reposts the message
-    - Then the new Listing can be enriched and notified normally
+    - Then the oldest Listing is evicted
+    - And the new Listing can be enriched and notified normally
+    - But the evicted Listing receives no new Notification
   open_questions:
-  - Whether quota-skipped live messages should produce author-facing feedback is not specified.
+  - Whether eviction should produce author-facing feedback is not specified.
   - Delivery throttling and quiet-hours behavior are not specified.

@@ -168,5 +168,14 @@ describe("session + membership access", () => {
       payload: { config: { ...CONFIG, source: { chat_id: "-2003", topic_id: null } } },
     });
     expect(denied.statusCode).toBe(403);
+
+    adminStatus = null;
+    const revoked = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { authorization: `Bearer ${bearer}` },
+      payload: { config: { ...CONFIG, source: { chat_id: "-2004", topic_id: null } } },
+    });
+    expect(revoked.statusCode).toBe(403);
   });
 });

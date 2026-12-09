@@ -9,6 +9,7 @@ import { runPolling } from "./telegram/polling.js";
 import { configureTelegramWebhook } from "./telegram/webhook-setup.js";
 import { runWorker } from "./worker/enrichment.js";
 import { runNotificationWorker } from "./worker/notifications.js";
+import { createBillingService, loadBillingSettings } from "./services/billing.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -27,6 +28,20 @@ const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET ?? "local-dev-secret";
 const fakeAuth = (process.env.TELEGRAM_FAKE_AUTH ?? "1") !== "0";
 const botApi = botToken ? new TelegramApi({ token: botToken }) : undefined;
 const membership = botApi ? new TelegramMembershipGateway(botApi) : undefined;
+const billingSettings = loadBillingSettings(process.env);
+if (billingSettings && !botApi) {
+  console.error("BILLING_ENABLED=1 requires TELEGRAM_BOT_TOKEN");
+  process.exit(1);
+}
+const billing =
+  billingSettings && botApi
+    ? createBillingService({
+        repo,
+        api: botApi,
+        settings: billingSettings,
+        log: (line) => console.log(line),
+      })
+    : undefined;
 const app = buildApp({
   repo,
   webhookSecret,
@@ -34,6 +49,7 @@ const app = buildApp({
   sessionSecret,
   fakeAuth,
   ...(membership ? { membership } : {}),
+  ...(billing ? { billing } : {}),
   logger: true,
 });
 
@@ -92,6 +108,7 @@ if (telegramMode === "webhook") {
     api: botApi,
     repo,
     instance: process.env.TELEGRAM_INSTANCE ?? "default",
+    ...(billing ? { billing } : {}),
     signal: pollingController.signal,
     log: (line) => app.log.info(line),
   });

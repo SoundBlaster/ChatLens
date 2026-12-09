@@ -1,8 +1,9 @@
 # ChatLens (local service)
 
-Local, Telegram-free implementation of the ChatLens core pipeline: a Telegram
-community becomes a Board, fake webhook updates become Publications, and the
-catalog exposes Listings. No real Telegram calls are made.
+ChatLens core pipeline: a Telegram community becomes a Board, updates become
+Publications, and the Mini App exposes Listings, subscriptions and optional
+cloud billing. It runs locally without Telegram or against real Telegram
+polling/webhook when configured.
 
 Operational nuances (VPN/proxy, Telegram polling, data quirks, ports):
 [docs/OPERATIONS.md](docs/OPERATIONS.md).
@@ -28,6 +29,12 @@ Environment:
 | `TELEGRAM_WEBHOOK_SECRET` | `local-dev-secret` | webhook secret header; required explicitly in webhook mode |
 | `TELEGRAM_WEBHOOK_URL` | unset | public HTTPS webhook URL for `TELEGRAM_MODE=webhook` |
 | `TELEGRAM_BOT_TOKEN` | unset | enables `/v1/auth/telegram`, bot delivery and webhook registration |
+| `BILLING_ENABLED` | `0` | enable cloud Stars billing routes (keep `0` for self-hosted) |
+| `BILLING_PRICE_STARS` | unset | positive integer Stars price when billing is enabled |
+| `BILLING_SECRET` | unset | HMAC secret for signed invoice payloads |
+| `BILLING_INVOICE_TTL_SECONDS` | `2592000` | signed invoice payload lifetime |
+| `BILLING_PRODUCT_TITLE` / `_DESCRIPTION` | ChatLens Board | Telegram invoice title/description (`{board}` in description) |
+| `BILLING_ENFORCE` | `0` | `1` closes an unpaid/expired Board; `0` keeps access open for staged testing |
 
 ## Local quickstart
 
@@ -105,6 +112,37 @@ On startup the API calls `setWebhook` with that URL, the secret and the allowed
 update types. The URL must be public HTTPS; the secret must be set explicitly.
 Webhook and polling are mutually exclusive — never run both for one bot. If
 registration fails, startup fails instead of silently receiving nothing.
+
+## Cloud billing (optional)
+
+Billing is **off by default** and must stay off for self-hosted deployments.
+Enable it only on the cloud instance:
+
+```sh
+BILLING_ENABLED=1
+BILLING_PRICE_STARS=100
+BILLING_SECRET=<random secret>
+```
+
+`GET /v1/boards/:id/billing` returns entitlement status for an Administrator.
+The admin Mini App shows the billing status and a «Получить счёт» button when
+billing is enabled. `POST /v1/boards/:id/billing/invoice` returns a Stars XTR `invoice_link`; only
+`successful_payment` delivered by Telegram activates a one-time 30-day
+entitlement. Invoice results are never trusted by the client. With
+`BILLING_ENFORCE=1`, an expired Board is read-only for Administrators and closed
+to Members; rows are retained. The default `BILLING_ENFORCE=0` keeps the
+billing panel/invoice flow testable without blocking access yet.
+
+When a refund is issued, use the operator reconciliation path (the script calls
+official Telegram `refundStarPayment`, then recomputes local entitlement):
+
+```sh
+npm run billing:reconcile -- <telegram_payment_charge_id> --refund-stars
+```
+
+Run it without `--refund-stars` if the Stars refund was already issued manually.
+Recurring Stars subscriptions are out of scope; use `editUserStarSubscription`
+manually only after extending the data model.
 
 ## Docker (local, PostgreSQL)
 

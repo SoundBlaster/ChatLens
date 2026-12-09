@@ -35,3 +35,19 @@ export interface Subscription {
   filter: Record<string, unknown>;
   enabled: boolean;
 }
+
+export interface BillingStatus {
+  active: boolean;
+  enforced: boolean;
+  expires_at: string | null;
+  price_stars: number;
+  currency: string;
+  period_days: number;
+}
+
+export interface InvoiceResponse {
+  invoice_link: string;
+  amount: number;
+  currency: string;
+  expires_at: string;
+}

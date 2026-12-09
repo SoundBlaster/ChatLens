@@ -83,6 +83,7 @@ export async function processUpdate(
       sourceDate: new Date(message.date * 1000).toISOString(),
       authorKey: author,
       entity,
+      evictOverQuota: true,
       now,
     });
     if (outcome.status === "inserted") {

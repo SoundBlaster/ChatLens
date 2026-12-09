@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import type { DatabaseSync as DatabaseSyncInstance } from "node:sqlite";
 import { expiresAt, initialVisibility, isExpired } from "../domain/lifecycle.js";
+import { nextBillingExpiry } from "../domain/billing.js";
 import type { Board, BoardConfig, Entity, SourceStatus, Visibility } from "../domain/types.js";
 import type {
   CatalogCursor,
@@ -16,6 +17,9 @@ import type {
   Listing,
   NotificationJob,
   OccurrenceInput,
+  Payment,
+  RecordPaymentInput,
+  RecordPaymentOutcome,
   Repository,
   Subscription,
   UpsertOutcome,
@@ -62,6 +66,20 @@ function toSubscription(row: Row): Subscription {
   };
 }
 
+function toPayment(row: Row): Payment {
+  return {
+    telegramPaymentChargeId: str(row["telegram_payment_charge_id"]),
+    providerPaymentChargeId: nullableStr(row["provider_payment_charge_id"]),
+    boardId: str(row["board_id"]),
+    telegramUserId: str(row["telegram_user_id"]),
+    amount: Number(row["amount"]),
+    currency: str(row["currency"]),
+    paidAt: str(row["paid_at"]),
+    expiresAt: str(row["expires_at"]),
+    refundedAt: nullableStr(row["refunded_at"]),
+  };
+}
+
 function stableNegativeId(key: string): number {
   let hash = 5381;
   for (let index = 0; index < key.length; index += 1) {
@@ -81,6 +99,7 @@ CREATE TABLE IF NOT EXISTS boards (
   config TEXT NOT NULL,
   secret TEXT NOT NULL,
   billing_state TEXT NOT NULL,
+  billing_expires_at TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -94,6 +113,21 @@ CREATE TABLE IF NOT EXISTS board_configs (
   created_at TEXT NOT NULL,
   PRIMARY KEY (board_id, version)
 );
+
+CREATE TABLE IF NOT EXISTS payments (
+  telegram_payment_charge_id TEXT PRIMARY KEY,
+  provider_payment_charge_id TEXT,
+  board_id TEXT NOT NULL REFERENCES boards(id),
+  telegram_user_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  paid_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  refunded_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS payments_board
+  ON payments (board_id, expires_at);
 
 CREATE TABLE IF NOT EXISTS source_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,6 +213,10 @@ export class SqliteRepository implements Repository {
   constructor(path = ":memory:") {
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    const columns = this.db.prepare("PRAGMA table_info(boards)").all() as Row[];
+    if (!columns.some((column) => column["name"] === "billing_expires_at")) {
+      this.db.exec("ALTER TABLE boards ADD COLUMN billing_expires_at TEXT");
+    }
   }
 
   private transaction<T>(fn: () => T): T {
@@ -202,6 +240,7 @@ export class SqliteRepository implements Repository {
       config: JSON.parse(str(row["config"])) as BoardConfig,
       secret: str(row["secret"]),
       billingState: str(row["billing_state"]),
+      billingExpiresAt: nullableStr(row["billing_expires_at"]),
       createdAt: str(row["created_at"]),
     };
   }
@@ -214,9 +253,19 @@ export class SqliteRepository implements Repository {
       this.transaction(() => {
         this.db
           .prepare(
-            "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, billing_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
-          .run(id, config.source.chat_id, topicId, 1, JSON.stringify(config), input.secret, "active", input.now);
+          .run(
+            id,
+            config.source.chat_id,
+            topicId,
+            1,
+            JSON.stringify(config),
+            input.secret,
+            "inactive",
+            null,
+            input.now,
+          );
         this.db
           .prepare("INSERT INTO board_configs (board_id, version, config, created_at) VALUES (?, ?, ?, ?)")
           .run(id, 1, JSON.stringify(config), input.now);
@@ -234,7 +283,8 @@ export class SqliteRepository implements Repository {
       configVersion: 1,
       config,
       secret: input.secret,
-      billingState: "active",
+      billingState: "inactive",
+      billingExpiresAt: null,
       createdAt: input.now,
     };
   }
@@ -242,6 +292,117 @@ export class SqliteRepository implements Repository {
   async getBoard(boardId: string): Promise<Board | null> {
     const row = this.db.prepare("SELECT * FROM boards WHERE id = ?").get(boardId) as Row | undefined;
     return row ? this.boardFromRow(row) : null;
+  }
+
+  async recordPayment(input: RecordPaymentInput): Promise<RecordPaymentOutcome> {
+    return this.transaction(() => {
+      const board = this.db
+        .prepare("SELECT id, billing_expires_at FROM boards WHERE id = ?")
+        .get(input.boardId) as Row | undefined;
+      if (!board) return { status: "board_missing" } as const;
+      const existing = this.db
+        .prepare("SELECT * FROM payments WHERE telegram_payment_charge_id = ?")
+        .get(input.telegramPaymentChargeId) as Row | undefined;
+      if (existing) return { status: "duplicate", payment: toPayment(existing) } as const;
+      const maximum = this.db
+        .prepare(
+          "SELECT MAX(expires_at) AS max_expires FROM payments WHERE board_id = ? AND refunded_at IS NULL",
+        )
+        .get(input.boardId) as Row | undefined;
+      const maxExpires = nullableStr(maximum?.["max_expires"]);
+      const boardExpires = nullableStr(board["billing_expires_at"]);
+      const current =
+        maxExpires && boardExpires
+          ? Date.parse(maxExpires) >= Date.parse(boardExpires)
+            ? maxExpires
+            : boardExpires
+          : (maxExpires ?? boardExpires);
+      const reported =
+        input.reportedExpiresAt && Date.parse(input.reportedExpiresAt) > input.now.getTime()
+          ? input.reportedExpiresAt
+          : null;
+      const expiresAt = reported ?? nextBillingExpiry(current, input.now);
+      const boardExpiresAt =
+        current && Date.parse(current) > Date.parse(expiresAt) ? current : expiresAt;
+      const paidAt = input.now.toISOString();
+      this.db
+        .prepare(
+          "INSERT INTO payments (telegram_payment_charge_id, provider_payment_charge_id, board_id, telegram_user_id, amount, currency, paid_at, expires_at, refunded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+        )
+        .run(
+          input.telegramPaymentChargeId,
+          input.providerPaymentChargeId,
+          input.boardId,
+          input.telegramUserId,
+          input.amount,
+          input.currency,
+          paidAt,
+          expiresAt,
+        );
+      this.db
+        .prepare(
+          "UPDATE boards SET billing_state = 'active', billing_expires_at = ? WHERE id = ?",
+        )
+        .run(boardExpiresAt, input.boardId);
+      return {
+        status: "recorded",
+        payment: {
+          telegramPaymentChargeId: input.telegramPaymentChargeId,
+          providerPaymentChargeId: input.providerPaymentChargeId,
+          boardId: input.boardId,
+          telegramUserId: input.telegramUserId,
+          amount: input.amount,
+          currency: input.currency,
+          paidAt,
+          expiresAt,
+          refundedAt: null,
+        },
+      } as const;
+    });
+  }
+
+  async getPayment(telegramPaymentChargeId: string): Promise<Payment | null> {
+    const row = this.db
+      .prepare("SELECT * FROM payments WHERE telegram_payment_charge_id = ?")
+      .get(telegramPaymentChargeId) as Row | undefined;
+    return row ? toPayment(row) : null;
+  }
+
+  async refundPayment(telegramPaymentChargeId: string, now: Date): Promise<Payment | null> {
+    return this.transaction(() => {
+      const payment = this.db
+        .prepare("SELECT * FROM payments WHERE telegram_payment_charge_id = ?")
+        .get(telegramPaymentChargeId) as Row | undefined;
+      if (!payment) return null;
+      if (!payment["refunded_at"]) {
+        this.db
+          .prepare("UPDATE payments SET refunded_at = ? WHERE telegram_payment_charge_id = ?")
+          .run(now.toISOString(), telegramPaymentChargeId);
+      }
+      const remaining = this.db
+        .prepare(
+          "SELECT paid_at FROM payments WHERE board_id = ? AND refunded_at IS NULL ORDER BY paid_at",
+        )
+        .all(str(payment["board_id"])) as Row[];
+      let expiresAt: string | null = null;
+      for (const row of remaining) {
+        expiresAt = nextBillingExpiry(expiresAt, new Date(str(row["paid_at"])));
+      }
+      this.db
+        .prepare("UPDATE boards SET billing_state = ?, billing_expires_at = ? WHERE id = ?")
+        .run(expiresAt ? "active" : "inactive", expiresAt, str(payment["board_id"]));
+      return toPayment({
+        ...payment,
+        refunded_at: payment["refunded_at"] ?? now.toISOString(),
+      });
+    });
+  }
+
+  async listPayments(boardId: string): Promise<Payment[]> {
+    const rows = this.db
+      .prepare("SELECT * FROM payments WHERE board_id = ? ORDER BY paid_at")
+      .all(boardId) as Row[];
+    return rows.map(toPayment);
   }
 
   async findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null> {
@@ -310,17 +471,6 @@ export class SqliteRepository implements Repository {
       const expires = expiresAt(new Date(input.sourceDate), input.board.config.publication.ttl_seconds);
       const expired = isExpired(expires, input.now);
 
-      if (!expired && input.authorKey) {
-        const count = this.db
-          .prepare(
-            "SELECT COUNT(*) AS n FROM publications WHERE board_id = ? AND author_key = ? AND visibility IN ('active','pending') AND expires_at > ?",
-          )
-          .get(input.board.id, input.authorKey, input.now.toISOString()) as Row;
-        if (Number(count["n"]) >= input.board.config.publication.max_active_per_author) {
-          return { status: "quota" };
-        }
-      }
-
       let visibility: Visibility;
       if (input.authorKey === null) {
         visibility = expired ? "expired" : "pending";
@@ -330,6 +480,29 @@ export class SqliteRepository implements Repository {
           expires,
           input.now,
         );
+      }
+
+      if (!expired && input.authorKey) {
+        const nowIso = input.now.toISOString();
+        const count = this.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM publications WHERE board_id = ? AND author_key = ? AND visibility IN ('active','pending') AND expires_at > ?",
+          )
+          .get(input.board.id, input.authorKey, nowIso) as Row;
+        const activeCount = Number(count["n"]);
+        const limit = input.board.config.publication.max_active_per_author;
+        if (activeCount >= limit) {
+          if (visibility === "active" && input.evictOverQuota) {
+            const excess = activeCount - limit + 1;
+            this.db
+              .prepare(
+                "UPDATE publications SET visibility = 'evicted', updated_at = ? WHERE id IN (SELECT id FROM publications WHERE board_id = ? AND author_key = ? AND visibility IN ('active','pending') AND expires_at > ? ORDER BY source_date ASC, id ASC LIMIT ?)",
+              )
+              .run(nowIso, input.board.id, input.authorKey, nowIso, excess);
+          } else {
+            return { status: "quota" };
+          }
+        }
       }
 
       const id = randomUUID();

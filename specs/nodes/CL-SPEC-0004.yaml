@@ -2,7 +2,7 @@ id: CL-SPEC-0004
 title: 'ChatLens — Ingestion and Source Projection'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T19:10:00Z'
+updated_at: '2026-12-09T21:00:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -32,7 +32,7 @@ acceptance:
 - Credentials, nonstandard ports and disallowed hosts are rejected during URL normalization.
 - SSRF tests cover redirect and DNS resolution; unit tests make no network calls.
 - An expired occurrence does not consume quota.
-- Over-quota messages are not published, and the source message is not deleted.
+- A live active occurrence over quota evicts the oldest active/pending Publication while retaining the source message; history import does not evict live data.
 - Enrichment extracts template metadata from Open Graph and JSON-LD, keeping unsupported values null.
 - Source status maps a successful fetch to available, 404/410 to unavailable, and 403/429/5xx/timeout to unknown.
 - Enrichment runs as a leased job and a repeated enqueue does not duplicate work.
@@ -44,6 +44,13 @@ acceptance_evidence:
     tests/ingestion.process.test.ts `is idempotent for a repeated update` shows a
     second delivery inserts 0 and reports duplicates 1; tests/storage.test.ts
     `deduplicates the same occurrence` confirms a single stored row.
+- criterion: 'Editing a message recomputes its URL set and hides removed occurrences while preserving manual hides.'
+  evidence: >-
+    tests/storage.test.ts `reconciles edits by hiding removed URLs and preserving
+    manual hides` and tests/storage.pg.test.ts `reconciles edits and keeps
+    favorites board-scoped` cover the storage transition;
+    tests/ingestion.process.test.ts `reconciles an edit that removes the URL`
+    covers the live edit path.
 - criterion: 'URL entities are extracted correctly from text, text_link and caption_entities using UTF-16 offsets, including emoji.'
   evidence: >-
     tests/ingestion.extract.test.ts covers a UTF-16 emoji offset before a URL, a
@@ -53,21 +60,25 @@ acceptance_evidence:
     tests/domain.url.test.ts rejects http, credentials and nonstandard ports and
     checks exact/subdomain allowlisting; tests/ingestion.process.test.ts
     `drops disallowed domains` skips an off-allowlist host.
-- criterion: 'An expired occurrence does not consume quota.'
-  evidence: >-
-    tests/storage.test.ts `does not charge quota for an already-expired record`
-    stores an expired row (status expired) and then allows a fresh active insert;
-    tests/domain.lifecycle.test.ts confirms expired rows do not count toward quota.
-- criterion: 'Over-quota messages are not published, and the source message is not deleted.'
-  evidence: >-
-    tests/storage.test.ts `enforces per-author quota for new active occurrences`
-    returns quota for the second new occurrence. The service has no code path that
-    deletes source messages.
 - criterion: 'SSRF tests cover redirect and DNS resolution; unit tests make no network calls.'
   evidence: >-
     tests/sources.ssrf.test.ts exercises redirect handling and DNS resolution with an
     injected resolver and transport, so no test opens a socket; private,
     loopback, link-local and reserved addresses are rejected.
+- criterion: 'An expired occurrence does not consume quota.'
+  evidence: >-
+    tests/storage.test.ts `does not charge quota for an already-expired record`
+    stores an expired row (status expired) and then allows a fresh active insert;
+    tests/domain.lifecycle.test.ts confirms expired rows do not count toward quota.
+- criterion: 'A live active occurrence over quota evicts the oldest active/pending Publication while retaining the source message; history import does not evict live data.'
+  evidence: >-
+    tests/storage.test.ts `evicts the oldest active occurrence when live ingestion
+    exceeds quota` and `evicts oldest records down to a reduced quota for live
+    ingestion`; tests/ingestion.process.test.ts `evicts the oldest live listing
+    when the author quota is full`; tests/storage.pg.test.ts covers the same
+    transition. `still skips over-quota inserts when eviction is not requested`
+    keeps history import non-destructive. The service never deletes source
+    messages.
 - criterion: 'Enrichment extracts template metadata from Open Graph and JSON-LD, keeping unsupported values null.'
   evidence: >-
     tests/sources.metadata.test.ts covers Open Graph product fields, JSON-LD
@@ -103,7 +114,7 @@ specification:
     - Chat and topic filtering before extraction.
     - URL entity extraction from text, text_link and caption_entities using UTF-16 offsets.
     - CanonicalURL normalization and exact-or-allowed-subdomain checks.
-    - Transactional upsert that locks the Board row and enforces Quota, blocklist and existing-occurrence dedupe.
+    - Transactional upsert that locks the Board row, evicts oldest live occurrences over Quota, enforces blocklist and existing-occurrence dedupe.
     - Edit reconciliation: removed URLs become hidden, existing manual hides are preserved.
     - Enrichment through a SourceAdapter that returns Entity fields, evidence and SourceStatus.
     - Notify only on the first active visibility for live ingestion, never for backfill or rebuild.
@@ -111,6 +122,7 @@ specification:
     - History import, catalog presentation, billing and notification delivery details.
   behavior:
   - Distinct source messages carrying the same CanonicalURL are separate Publications but one Listing.
+  - Live active ingestion over quota marks the oldest active/pending Publications as evicted before inserting the new one; history import skips over quota and never evicts live data.
   - A 404 or 410 may mark the source unavailable; 403, 429 and timeouts leave SourceStatus unknown with backoff.
   - Enumeration and defaultability rules: unknown Entity values are null, never 0 or false.
   - Untrusted page content is data, never instructions.
@@ -119,6 +131,7 @@ specification:
   - Limit to 3 redirects, 10 second timeout and 1 MiB response; send no cookies or credentials.
   - Do not fetch user-supplied arbitrary URLs outside this boundary; no browser automation or CAPTCHA bypass.
   - Retain permitted fragments and minimal metadata only; never store the full chat text.
+  - Eviction is a visibility transition, not deletion of the source message or Publication history.
   bdd_scenarios:
   - id: CL-ING-001
     scenario: Repeated update is idempotent
@@ -149,11 +162,12 @@ specification:
     - Then the redirect is rejected
     - And no request is made to the private address
   - id: CL-ING-005
-    scenario: Over-quota message is not published
+    scenario: Over-quota live message evicts the oldest Publication
     steps:
     - Given an Author who already has the maximum active Publications
     - When the Author posts another valid link
-    - Then no new Publication is published
+    - Then the oldest active/pending Publication is marked evicted
+    - And the new Publication is published
     - And the source message is not deleted
   open_questions:
   - The default metadata strategy per domain (Open Graph and JSON-LD coverage) is not fixed.

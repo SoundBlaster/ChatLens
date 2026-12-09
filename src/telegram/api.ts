@@ -42,6 +42,7 @@ const ALLOWED_UPDATES = [
   "channel_post",
   "edited_channel_post",
   "chat_member",
+  "pre_checkout_query",
 ];
 
 export class TelegramApi {
@@ -91,6 +92,42 @@ export class TelegramApi {
 
   sendMessage(chatId: string | number, text: string): Promise<{ message_id: number }> {
     return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text });
+  }
+
+  createInvoiceLink(input: {
+    title: string;
+    description: string;
+    payload: string;
+    currency: string;
+    prices: Array<{ label: string; amount: number }>;
+  }): Promise<string> {
+    return this.call<string>("createInvoiceLink", {
+      title: input.title,
+      description: input.description,
+      payload: input.payload,
+      provider_token: "",
+      currency: input.currency,
+      prices: input.prices,
+    });
+  }
+
+  answerPreCheckoutQuery(
+    preCheckoutQueryId: string,
+    ok: boolean,
+    errorMessage?: string,
+  ): Promise<boolean> {
+    return this.call<boolean>("answerPreCheckoutQuery", {
+      pre_checkout_query_id: preCheckoutQueryId,
+      ok,
+      ...(ok ? {} : { error_message: errorMessage ?? "Payment cannot be processed" }),
+    });
+  }
+
+  refundStarPayment(userId: string | number, telegramPaymentChargeId: string): Promise<boolean> {
+    return this.call<boolean>("refundStarPayment", {
+      user_id: userId,
+      telegram_payment_charge_id: telegramPaymentChargeId,
+    });
   }
 
   setWebhook(url: string, secretToken: string): Promise<boolean> {

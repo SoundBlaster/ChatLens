@@ -123,7 +123,9 @@ fuser -k 3001/tcp
   может дать дубль; состояние попыток хранится в `jobs`.
 - TTL считается от `source_date` (дата сообщения), не от момента импорта.
 - Неизвестный автор → `pending`; квота учитывает active+pending и не истёкшие;
-  истёкшие квоту не расходуют.
+  истёкшие квоту не расходуют. При live-превышении квоты старейшие active/pending
+  записи получают `visibility=evicted`, новая публикуется; сообщение в Telegram
+  не удаляется. History import не вытесняет live-записи, а пропускает лишние.
 - Одна доска на `(chat_id, topic_id)` (уникальный индекс, повтор → 409).
 - Конфиг строгий и явный (дефолтов в API нет); документированные дефолты для демо:
   TTL 30 дней, quota 5, `members`, `automatic`.
@@ -136,16 +138,16 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**122 passed**, 10 PG skipped); browser e2e
-  `npx playwright test` (**2 passed**); Postgres отдельно:
+- Тесты: по умолчанию SQLite (**152 passed**, 11 PG skipped); browser e2e
+  `npx playwright test` (**3 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
-  (10 passed).
+  (11 passed).
 - Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
 
 ## 8. Docker
 
 - Compose подхватывает `.env`; прокинуты `TELEGRAM_MODE`, `TELEGRAM_INSTANCE`,
-  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`.
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`, billing-переменные.
 - После изменения кода: `docker compose up -d --build`. Health: `/health/ready`.
 - Если текущий shell без группы `docker` — `sg docker -c "..."`; после `usermod`
   нужен re-login (или `newgrp docker`).
@@ -157,6 +159,9 @@ fuser -k 3001/tcp
 - Вкладка «Подписки» доступна по `?tab=subscriptions`; хранит typed filter и
   `enabled` для текущего Member+Board. Уведомления придут только после
   `enabled=true` и запуска бота пользователем.
+- При `BILLING_ENABLED=1` админ видит панель «Оплата доски»: статус, цену,
+  кнопки счёта и обновления. `BILLING_ENFORCE=0` оставляет доступ открытым для
+  тестирования; `1` включает read-only/closed.
 - Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
   WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
 - Mini App открывается через публичный `https://chatlens.specgraph.tech/` и меню-кнопку
@@ -169,7 +174,37 @@ fuser -k 3001/tcp
 - Browser e2e: `npm run test:e2e` (Playwright; первый запуск —
   `npx playwright install chromium`).
 
-## 10. Production deployment (Timeweb VPS, Russia)
+## 10. Cloud billing (Stars XTR)
+
+- Self-hosted: `BILLING_ENABLED=0` (по умолчанию), billing-маршруты не
+  регистрируются и отвечают 404.
+- Cloud: `BILLING_ENABLED=1`, `BILLING_PRICE_STARS=<int>`,
+  `BILLING_SECRET=<random>`. Цена — конфигурация, не хардкод.
+- `BILLING_ENFORCE=0` (по умолчанию) — счёт/оплата работают, но доступ не
+  блокируется: удобно для реального тестирования админом. `BILLING_ENFORCE=1`
+  включает read-only/closed после истечения; включать после live-проверки.
+- `POST /v1/boards/:id/billing/invoice` (только Administrator) создаёт
+  подписанный payload, привязанный к Board, payer и сумме. Клиентский результат
+  счёта ничего не активирует.
+- Telegram присылает `pre_checkout_query` (проверяется и подтверждается до
+  дедлайна) и `successful_payment` (проверяются сумма, валюта, payer, подпись).
+  Активация — только после записи Payment с уникальным
+  `telegram_payment_charge_id`; повтор не продлевает период дважды.
+- MVP: one-time 30 дней. Если Telegram передал `subscription_expiration_date`,
+  используется он. При `BILLING_ENFORCE=1` истёкшая доска read-only для админа,
+  участникам закрыта; строки не удаляются.
+- Возврат: сначала официальный Bot API `refundStarPayment`, затем локальная
+  сверка (пересчитывает entitlement по оставшимся платежам):
+  ```sh
+  npm run billing:reconcile -- <telegram_payment_charge_id> --refund-stars
+  ```
+  Без `--refund-stars`, если возврат уже сделан вручную. Recurring Stars
+  subscriptions в MVP не поддерживаются; `editUserStarSubscription` вручную
+  только после расширения модели.
+- Live-платежи в тестах не используются; реальный smoke требует явного
+  разрешения оператора.
+
+## 11. Production deployment (Timeweb VPS, Russia)
 
 - Host `46.229.214.241` (Timeweb, SPb); domain `chatlens.specgraph.tech` with an A record at reg.ru.
 - ChatLens runs as compose project `chatlens-prod` (`db`, `api`, `web`) with
@@ -193,7 +228,7 @@ fuser -k 3001/tcp
 - Rollback: restore the `.bak.*` Caddyfile + compose and recreate the ingress, then verify
   `https://managed.specgraph.tech/v1/health`.
 
-## 11. Приоритет и известные пробелы
+## 12. Приоритет и известные пробелы
 
 Порядок работ: real access wiring (getChatMember + sessions) → webhook+tunnel+menu →
 enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing — последним**
@@ -201,12 +236,13 @@ enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing �
 
 Сделано: реальный доступ (sessions + getChatMember), постоянный HTTPS, enrichment/SSRF,
 подписки/outbox/worker доставки в бота, UI подписок, browser e2e (Playwright),
-cert sync.
+cert sync, Stars billing backend/webhook + refund reconciliation CLI.
 
 Webhook mode реализован (unit-тесты), но production `setWebhook` smoke ещё не
-проводился; используется polling. Ещё не сделано: Stars billing/entitlement,
-rate limiting/CSRF.
+проводился; используется polling. Stars billing/entitlement реализован в коде и
+тестах, но live-платёж и production-включение ещё не выполнялись. Осталось:
+rate limiting/CSRF, recurring-подписки, production billing smoke.
 Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
 уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
 TTL/status публикации, membership и лимит `max_active_per_author` (при полной
-квоте новое сообщение пропускается без уведомления).
+квоте старейшая запись вытесняется, уведомление получает новая).

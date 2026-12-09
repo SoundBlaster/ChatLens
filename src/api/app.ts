@@ -25,6 +25,7 @@ import type {
 } from "../storage/repository.js";
 import { BoardExistsError } from "../storage/repository.js";
 import type { ChatMemberStatus } from "../telegram/api.js";
+import type { BillingService } from "../services/billing.js";
 import { isAdminStatus, isMemberStatus } from "../telegram/membership.js";
 
 export interface MembershipChecker {
@@ -39,6 +40,7 @@ export interface AppOptions {
   sessionSecret?: string;
   fakeAuth?: boolean;
   membership?: MembershipChecker;
+  billing?: BillingService;
   now?: () => Date;
   logger?: boolean;
 }
@@ -91,7 +93,14 @@ function publicListing(listing: Listing): Record<string, unknown> {
   };
 }
 
-const VISIBILITY_VALUES = new Set(["pending", "active", "hidden", "rejected", "expired"]);
+const VISIBILITY_VALUES = new Set([
+  "pending",
+  "active",
+  "hidden",
+  "rejected",
+  "expired",
+  "evicted",
+]);
 const SOURCE_STATUS_VALUES = new Set(["unknown", "available", "unavailable"]);
 
 function parseBundlePublications(
@@ -180,9 +189,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return null;
   };
 
+  const billingActive = (board: Board): boolean =>
+    !options.billing || !options.billing.enforced || options.billing.isActive(board, now());
+
   const ensureMember = async (request: FastifyRequest, board: Board): Promise<string | null> => {
     const userId = resolveUser(request);
     if (userId === null) return null;
+    if (options.billing && !billingActive(board)) {
+      if (fakeAuth) {
+        if (header(request, "x-fake-admin") !== "1") return null;
+      } else {
+        if (!options.membership) return null;
+        const status = await options.membership.getStatus(board.chatId, userId);
+        if (!isAdminStatus(status)) return null;
+      }
+    }
     if (board.config.access === "public") return userId;
     if (fakeAuth) return userId;
     if (!options.membership) return null;
@@ -197,6 +218,19 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!options.membership) return false;
     const status = await options.membership.getStatusUncached(chatId, userId);
     return isAdminStatus(status);
+  };
+
+  const ensurePaidAdmin = async (request: FastifyRequest, board: Board): Promise<boolean> => {
+    if (!billingActive(board)) return false;
+    return ensureAdmin(request, board.chatId);
+  };
+
+  const ensureWritableMember = async (
+    request: FastifyRequest,
+    board: Board,
+  ): Promise<string | null> => {
+    if (!billingActive(board)) return null;
+    return ensureMember(request, board);
   };
 
   app.setErrorHandler((error, request, reply) => {
@@ -280,12 +314,51 @@ export function buildApp(options: AppOptions): FastifyInstance {
     };
   });
 
+  if (options.billing) {
+    const billing = options.billing;
+    app.get("/v1/boards/:id/billing", async (request, reply) => {
+      const board = await options.repo.getBoard((request.params as { id: string }).id);
+      if (!board) return fail(reply, 404, "not_found", "Board not found");
+      if (!(await ensureAdmin(request, board.chatId))) {
+        return fail(reply, 403, "forbidden", "Administrator verification is required");
+      }
+      const status = billing.status(board, now());
+      return {
+        active: status.active,
+        enforced: status.enforced,
+        expires_at: status.expiresAt,
+        price_stars: status.priceStars,
+        currency: status.currency,
+        period_days: status.periodDays,
+      };
+    });
+
+    app.post("/v1/boards/:id/billing/invoice", async (request, reply) => {
+      const board = await options.repo.getBoard((request.params as { id: string }).id);
+      if (!board) return fail(reply, 404, "not_found", "Board not found");
+      if (!(await ensureAdmin(request, board.chatId))) {
+        return fail(reply, 403, "forbidden", "Administrator verification is required");
+      }
+      const payerId = resolveUser(request);
+      if (payerId === null) {
+        return fail(reply, 401, "unauthorized", "Telegram user id is required");
+      }
+      const invoice = await billing.createInvoice(board, payerId);
+      return reply.code(201).send({
+        invoice_link: invoice.invoiceLink,
+        amount: invoice.amount,
+        currency: invoice.currency,
+        expires_at: invoice.payloadExpiresAt,
+      });
+    });
+  }
+
   app.patch("/v1/boards/:id", async (request, reply) => {
     const boardId = (request.params as { id: string }).id;
     const existing = await options.repo.getBoard(boardId);
     if (!existing) return fail(reply, 404, "not_found", "Board not found");
-    if (!(await ensureAdmin(request, existing.chatId))) {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    if (!(await ensurePaidAdmin(request, existing))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
     const body = request.body as { expectedVersion?: unknown; config?: unknown } | undefined;
     if (typeof body?.expectedVersion !== "number" || !Number.isInteger(body.expectedVersion)) {
@@ -315,15 +388,15 @@ export function buildApp(options: AppOptions): FastifyInstance {
       return fail(reply, 422, "invalid_update", "update_id is required");
     }
     const instance = (request.params as { instance: string }).instance;
-    const outcome = await handleWebhook(options.repo, instance, update, now());
+    const outcome = await handleWebhook(options.repo, instance, update, now(), options.billing);
     return reply.code(200).send({ ok: true, duplicate: outcome.duplicate, result: outcome.result });
   });
 
   app.post("/v1/boards/:id/import", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    if (!(await ensureAdmin(request, board.chatId))) {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    if (!(await ensurePaidAdmin(request, board))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
     const body = request.body as { records?: unknown } | undefined;
     if (!Array.isArray(body?.records) || body.records.length > 500) {
@@ -364,8 +437,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post("/v1/boards/:id/import-bundle", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    if (!(await ensureAdmin(request, board.chatId))) {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    if (!(await ensurePaidAdmin(request, board))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
     const bundle = request.body as Record<string, unknown> | undefined;
     if (!bundle || bundle["bundle_schema_version"] !== 1) {
@@ -444,7 +517,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post("/v1/boards/:id/subscriptions", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = await ensureMember(request, board);
+    const userId = await ensureWritableMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const body = request.body as { filter?: unknown; enabled?: unknown } | undefined;
     if (body?.enabled !== undefined && typeof body.enabled !== "boolean") {
@@ -476,7 +549,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.delete("/v1/boards/:id/subscriptions/:subscriptionId", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = await ensureMember(request, board);
+    const userId = await ensureWritableMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const { subscriptionId } = request.params as { subscriptionId: string };
     const deleted = await options.repo.deleteSubscription(board.id, userId, subscriptionId);
@@ -496,7 +569,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.put("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = await ensureMember(request, board);
+    const userId = await ensureWritableMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const { listingId } = request.params as { listingId: string };
     const ok = await options.repo.addFavorite(board.id, userId, listingId);
@@ -507,7 +580,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.delete("/v1/boards/:id/favorites/:listingId", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    const userId = await ensureMember(request, board);
+    const userId = await ensureWritableMember(request, board);
     if (!userId) return fail(reply, 401, "unauthorized", "Telegram user id is required");
     const { listingId } = request.params as { listingId: string };
     await options.repo.removeFavorite(board.id, userId, listingId);
@@ -520,6 +593,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { listingId } = request.params as { listingId: string };
     const publication = await options.repo.getPublication(board.id, listingId);
     if (!publication) return fail(reply, 404, "not_found", "Listing not found");
+    if (!billingActive(board)) {
+      return fail(reply, 403, "forbidden", "An active entitlement is required");
+    }
     const actor = resolveUser(request);
     const admin = await ensureAdmin(request, board.chatId);
     const owned = actor !== null && publication.authorKey === authorKey(board.secret, actor);
@@ -531,8 +607,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post("/v1/boards/:id/listings/:listingId/approve", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    if (!(await ensureAdmin(request, board.chatId))) {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    if (!(await ensurePaidAdmin(request, board))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
     const { listingId } = request.params as { listingId: string };
     const publication = await options.repo.getPublication(board.id, listingId);
@@ -548,8 +624,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.post("/v1/boards/:id/blocks", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
-    if (!(await ensureAdmin(request, board.chatId))) {
-      return fail(reply, 403, "forbidden", "Administrator verification is required");
+    if (!(await ensurePaidAdmin(request, board))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
     const body = request.body as { telegramUserId?: unknown } | undefined;
     const userId = body?.telegramUserId;

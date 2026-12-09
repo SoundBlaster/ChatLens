@@ -61,6 +61,66 @@ describe("TelegramApi", () => {
     expect(body["allowed_updates"]).toContain("chat_member");
   });
 
+  it("creates a Stars invoice link without a provider token", async () => {
+    let method = "";
+    let body: Record<string, unknown> = {};
+    const api = new TelegramApi({
+      token: "t",
+      fetcher: fakeFetch((url, init) => {
+        method = url.split("/").at(-1) ?? "";
+        body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return jsonResponse({ ok: true, result: "https://t.me/$invoice" });
+      }),
+    });
+    await expect(
+      api.createInvoiceLink({
+        title: "Board",
+        description: "30 days",
+        payload: "signed",
+        currency: "XTR",
+        prices: [{ label: "Board", amount: 100 }],
+      }),
+    ).resolves.toBe("https://t.me/$invoice");
+    expect(method).toBe("createInvoiceLink");
+    expect(body).toMatchObject({
+      provider_token: "",
+      currency: "XTR",
+      prices: [{ label: "Board", amount: 100 }],
+    });
+  });
+
+  it("answers pre-checkout queries", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const api = new TelegramApi({
+      token: "t",
+      fetcher: fakeFetch((_url, init) => {
+        bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return jsonResponse({ ok: true, result: true });
+      }),
+    });
+    await api.answerPreCheckoutQuery("q", true);
+    await api.answerPreCheckoutQuery("q", false, "bad amount");
+    expect(bodies[0]).toEqual({ pre_checkout_query_id: "q", ok: true });
+    expect(bodies[1]).toEqual({
+      pre_checkout_query_id: "q",
+      ok: false,
+      error_message: "bad amount",
+    });
+  });
+
+  it("refunds a Stars payment by charge id", async () => {
+    let body: Record<string, unknown> = {};
+    const api = new TelegramApi({
+      token: "t",
+      fetcher: fakeFetch((_url, init) => {
+        body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return jsonResponse({ ok: true, result: true });
+      }),
+    });
+    await expect(api.refundStarPayment(42, "charge-1")).resolves.toBe(true);
+    expect(body).toEqual({ user_id: 42, telegram_payment_charge_id: "charge-1" });
+  });
+
   it("throws TelegramApiError on an error envelope", async () => {
     const api = new TelegramApi({
       token: "t",

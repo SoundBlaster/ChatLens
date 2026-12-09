@@ -1,7 +1,7 @@
 export type Template = "product_v1" | "vacancy_v1";
 export type AccessMode = "members" | "public";
 export type ModerationMode = "automatic" | "manual";
-export type Visibility = "pending" | "active" | "hidden" | "rejected" | "expired";
+export type Visibility = "pending" | "active" | "hidden" | "rejected" | "expired" | "evicted";
 export type SourceStatus = "unknown" | "available" | "unavailable";
 
 export interface SourceConfig {
@@ -34,6 +34,7 @@ export interface Board {
   config: BoardConfig;
   secret: string;
   billingState: string;
+  billingExpiresAt: string | null;
   createdAt: string;
 }
 
@@ -77,6 +78,23 @@ export interface TelegramEntityRef {
   url?: string;
 }
 
+export interface TelegramSuccessfulPayment {
+  currency: string;
+  total_amount: number;
+  invoice_payload: string;
+  telegram_payment_charge_id: string;
+  provider_payment_charge_id?: string;
+  subscription_expiration_date?: number;
+}
+
+export interface TelegramPreCheckoutQuery {
+  id: string;
+  from: TelegramUser;
+  currency: string;
+  total_amount: number;
+  invoice_payload: string;
+}
+
 export interface TelegramMessage {
   message_id: number;
   date: number;
@@ -87,6 +105,7 @@ export interface TelegramMessage {
   caption?: string;
   entities?: TelegramEntityRef[];
   caption_entities?: TelegramEntityRef[];
+  successful_payment?: TelegramSuccessfulPayment;
 }
 
 export interface TelegramUpdate {
@@ -95,6 +114,7 @@ export interface TelegramUpdate {
   edited_message?: TelegramMessage;
   channel_post?: TelegramMessage;
   edited_channel_post?: TelegramMessage;
+  pre_checkout_query?: TelegramPreCheckoutQuery;
 }
 
 export interface ImportRecord {
