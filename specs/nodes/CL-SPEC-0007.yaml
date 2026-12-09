@@ -2,7 +2,7 @@ id: CL-SPEC-0007
 title: 'ChatLens — Subscriptions and Notifications'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T19:10:00Z'
+updated_at: '2026-12-09T19:20:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -29,6 +29,8 @@ acceptance:
 - New active Listings are delivered only when they match the saved typed filter.
 - Filters that depend on enriched metadata are evaluated after enrichment for live ingestion, and never for history import.
 - A transient membership-check failure retries delivery instead of permanently skipping it.
+- The Mini App lets a Member save, opt in, reload and delete the filter for the current Board.
+- A fresh live Listing is delivered end-to-end after enrichment and the post-enrichment filter recheck when the Member is opted in.
 acceptance_evidence:
 - criterion: 'A revoked member stops receiving Notifications.'
   evidence: >-
@@ -56,15 +58,17 @@ acceptance_evidence:
     that a crash between sendMessage and the state write may duplicate a message.
 - criterion: 'A saved filter does not deliver until the Member explicitly opts in.'
   evidence: >-
+    A saved filter delivers nothing until the Member explicitly opts in:
     tests/worker.notifications.test.ts `sends live ingestions only after explicit
     opt-in`; tests/api.test.ts `manages subscriptions with explicit opt-in` stores
     enabled=false first and only delivers after enabled=true.
 - criterion: 'New active Listings are delivered only when they match the saved typed filter.'
   evidence: >-
-    tests/domain.subscriptions.test.ts covers product/vacancy, range, boolean and
-    q matching; tests/worker.notifications.test.ts `matches saved typed filters`
-    enqueues nothing for a non-matching company; tests/api.test.ts rejects
-    invalid subscription filters with 422.
+    Delivery is gated by the saved typed filter: tests/domain.subscriptions.test.ts
+    covers product/vacancy, range, boolean and q matching;
+    tests/worker.notifications.test.ts `matches saved typed filters` enqueues
+    nothing for a non-matching company; tests/api.test.ts rejects invalid
+    subscription filters with 422.
 - criterion: 'Filters that depend on enriched metadata are evaluated after enrichment for live ingestion, and never for history import.'
   evidence: >-
     tests/worker.notifications.test.ts `rechecks filters against enriched live
@@ -76,6 +80,23 @@ acceptance_evidence:
     tests/worker.notifications.test.ts `retries when the membership check is
     temporarily unavailable` returns null once, then a member status; the job is
     retried and then sent instead of being marked skipped.
+- criterion: 'The Mini App lets a Member save, opt in, reload and delete the filter for the current Board.'
+  evidence: >-
+    The Mini App lets a Member save, opt in, reload and delete the filter for the
+    current Board: e2e/browser.e2e.ts `persists and deletes an opt-in typed
+    subscription` saves company/salary/remote fields with the bot toggle, asserts
+    the enabled status, reloads and verifies the persisted values, then deletes
+    the subscription and checks the empty state; tests/api.test.ts covers the same
+    API lifecycle.
+- criterion: 'A fresh live Listing is delivered end-to-end after enrichment and the post-enrichment filter recheck when the Member is opted in.'
+  evidence: >-
+    tests/worker.notifications.test.ts `rechecks filters against enriched live
+    metadata` and the delivery retry tests cover the pipeline. A production
+    end-to-end smoke on 2026-12-09 confirmed a fresh live Listing reached
+    available/active, the post-enrichment filter recheck matched salary, the
+    notification job reached done and the opted-in Member received the Telegram
+    message; a later quoted-title delivery was also confirmed after freeing the
+    per-author quota.
 specification:
   objective: >-
     Let a Member save a typed filter and, after explicit opt-in, receive bot
@@ -85,6 +106,7 @@ specification:
     in:
     - Saved typed filters per Member and Board.
     - Explicit bot opt-in before any delivery.
+    - Mini App management of the saved filter and opt-in state.
     - Outbox and queue delivery with logical deduplication keyed by Listing and subscription.
     - Membership and subscription recheck immediately before sending.
     - No Notification for backfill, rebuild or history import.
@@ -94,9 +116,18 @@ specification:
   behavior:
   - A Notification is tied to a Listing that is visible under the current Visibility and SourceStatus rules.
   - Opt-in is per Member; saving a filter alone does not authorize delivery.
+  - The Mini App shows the saved filter, opt-in state and enabled/disabled status, and supports save and delete for the current Board.
+  - Only an accepted active Listing is a Notification candidate; a live message skipped by ingestion, quota or moderation never produces one.
   constraints:
   - Delivery is attempted only while the Member still has access to the Board.
+  - The Member must have started the bot before Telegram can deliver a Notification.
+  - The per-author active-publication quota can prevent a live message from becoming a Listing, in which case no Notification is produced.
   - A crash between send and state write can duplicate a Notification; the system records delivery state and documents the gap.
+  known_limits:
+  - Telegram sendMessage has no end-to-end exactly-once guarantee; a retry after a crash can duplicate a Notification.
+  - A Member must start the bot; without that, delivery is impossible and the failure is observable in job state.
+  - If the Author already has max_active_per_author active publications, a new live message is skipped without a Notification; the Author must hide/expire old Listings or repost after raising quota.
+  - Filter fields depend on source metadata; an unavailable field can prevent a match, and anti-bot responses are never bypassed.
   bdd_scenarios:
   - id: CL-SUB-001
     scenario: Notification only after opt-in
@@ -141,6 +172,23 @@ specification:
     - Then the delivery job is retried, not skipped
     - When the membership check later confirms access
     - Then the Notification is sent
+  - id: CL-SUB-007
+    scenario: Mini App manages the saved opt-in filter
+    steps:
+    - Given a Member opens the Subscriptions tab for a Board
+    - When the Member saves typed filter fields and enables bot notifications
+    - Then the enabled state is shown and survives reopening the Mini App
+    - When the Member deletes the subscription
+    - Then the saved filter is removed and no future Notification is authorized
+  - id: CL-SUB-008
+    scenario: Quota-skipped live message sends no Notification
+    steps:
+    - Given an Author already has max_active_per_author active Listings
+    - When the Author posts a new matching live message
+    - Then the message is skipped and no Listing is created
+    - And no Notification is sent
+    - When the Author frees quota and reposts the message
+    - Then the new Listing can be enriched and notified normally
   open_questions:
-  - Filter types and matching semantics for both Templates are not fixed.
+  - Whether quota-skipped live messages should produce author-facing feedback is not specified.
   - Delivery throttling and quiet-hours behavior are not specified.

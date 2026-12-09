@@ -122,7 +122,8 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**111 passed**, 10 PG skipped); Postgres отдельно:
+- Тесты: по умолчанию SQLite (**117 passed**, 10 PG skipped); browser e2e
+  `npx playwright test` (**2 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
   (10 passed).
 - Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
@@ -144,13 +145,15 @@ fuser -k 3001/tcp
   `enabled=true` и запуска бота пользователем.
 - Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
   WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
-- **В Telegram мини-апп сейчас не открыть**: нужен публичный HTTPS URL (туннель/хостинг)
-  и меню-кнопка `web_app`; `http://127.0.0.1:5174` Telegram не примет.
+- Mini App открывается через публичный `https://chatlens.specgraph.tech/` и меню-кнопку
+  `web_app`; `http://127.0.0.1:5174` Telegram не примет.
 - Vite иногда отдаёт **устаревший CSS** (HMR miss) → перезапустить dev-сервер.
 - Скриншоты: `web/scripts/screenshots.sh "<url>"` (Chromium в Docker), смотреть PNG.
   Обязательные ширины 234/312 перед «готово» (правило в AGENTS.md).
 - Уже исправлено: overflow на 234px (grid/tabs/controls) и обрезание бейджа на
   длинных URL.
+- Browser e2e: `npm run test:e2e` (Playwright; первый запуск —
+  `npx playwright install chromium`).
 
 ## 10. Production deployment (Timeweb VPS, Russia)
 
@@ -189,4 +192,6 @@ cert sync.
 Ещё не сделано: webhook (используется polling; опционально), Stars
 billing/entitlement, rate limiting/CSRF.
 Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
-уходит в retry/failed.
+уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
+TTL/status публикации, membership и лимит `max_active_per_author` (при полной
+квоте новое сообщение пропускается без уведомления).

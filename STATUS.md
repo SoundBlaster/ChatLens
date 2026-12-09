@@ -12,6 +12,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
+| `CL-SPEC-0007` acceptance evidence | shape + semantic validation clean: **11/11 criteria**, 8 BDD scenarios; sidecar regenerated |
 | `npx playwright test` (`e2e/browser.e2e.ts`) | **2 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
 | `npm test` (`vitest run`) | 20 files, **117 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
@@ -25,6 +26,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | subscription UI screenshots (product + vacancy) | 234/312/375/768 checked; tab «Подписки», typed filters, opt-in toggle, saved state and delete button; no horizontal overflow or clipped controls |
 | subscription filter recheck | live enrichment jobs re-evaluate filters after metadata merge; import enrichment sets `notifySubscriptions=false` |
 | enrichment transport fix + live push | fixed Node `{all:true}` lookup in SSRF transport; `spb.hh.ru` fetched, salary 100000–140000 extracted, matching notification job sent (`done`); membership `null` now retries; bot delivery observed |
+| real notification smoke | operator confirmed bot delivery, including a title with quotes, after freeing the per-author quota (5 active). End-to-end: ingest → enrich → post-enrichment filter → notification worker → `sendMessage` |
 | JSON-LD HTML entities | `src/sources/metadata.ts` now decodes entities in JSON-LD strings (`&quot;`, `&amp;`); regression test added; prod publication title repaired in place |
 | prod subscription UI deploy | commits `3fb9f73` (UI) + `9b11673` (filter recheck); `api` + `web` rebuilt/recreated, healthy; notification worker running; prod screenshots 234/312/375/768 show the tab and panel (401 without Telegram initData is expected in headless Chromium) |
 | `npm run build` (`tsup`) | success, `dist/server-entry.js` |
@@ -99,8 +101,10 @@ e2e/entity changes are not committed yet.
   statuses skip; retry/backoff and `skipped` state. Live ingestion
   notifies only on first active visibility; history import/backfill produces no
   notification; live filters are rechecked after enrichment, history import never
-  notifies. Tests: `tests/domain.subscriptions.test.ts`,
-  `tests/worker.notifications.test.ts`, storage/API additions.
+  notifies. Mini App saves/opt-in/reload/delete is covered by browser e2e. Spec
+  now has 11 evidence-backed acceptance criteria, 8 BDD scenarios and documented
+  quota/bot-start/metadata limits. Tests: `tests/domain.subscriptions.test.ts`,
+  `tests/worker.notifications.test.ts`, `e2e/browser.e2e.ts`, storage/API additions.
 - `CL-SPEC-0007 UI`: Mini App tab «Подписки» with per-template typed filters,
   explicit opt-in toggle, save/delete, saved/inactive status and bot-start hint;
   `?tab=subscriptions` deep link. Subscription JSON uses the same snake_case
@@ -153,8 +157,11 @@ Current operational nuances: `docs/OPERATIONS.md`.
 
 - Browser e2e covers the local SQLite API; production Telegram auth is still
   smoke-checked manually.
-- Real Telegram notification delivery was observed; message exactly-once and
-  quote/title rendering for already-stored rows still depend on source data.
+- Real Telegram notification delivery was confirmed by the operator, including a
+  quoted title; message exactly-once remains an API limitation.
+- If an author already has `max_active_per_author` active publications, new live
+  messages are skipped without a user-facing notice; old listings must be
+  hidden/expired or the board quota raised before reposting.
 - Real Telegram webhook (polling is used instead).
 - Stars billing/entitlement, rate limiting, CSRF.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
