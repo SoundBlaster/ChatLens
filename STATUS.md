@@ -24,8 +24,9 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
+| live Stars smoke (2026-12-09) | real admin invoice at 1 XTR paid in Telegram; exactly 1 Payment recorded (1 XTR), board `c9544a05-…` active until `2027-01-08T20:20:50Z`; log `billing payment recorded`; no rejection; entitlement active with `BILLING_ENFORCE=0` |
 | prod Telegram webhook switch (2026-12-09) | polling had 38 `fetch failed` errors/hour; `pre_checkout_query` was missed and a 1-Star invoice closed unpaid. `TELEGRAM_MODE=webhook`, `TELEGRAM_WEBHOOK_URL=https://chatlens.specgraph.tech/v1/telegram/webhook/default`; setWebhook succeeded, `getWebhookInfo` pending 0; membership reads now retry once on transient Telegram errors |
-| prod billing deploy (2026-12-09) | `./scripts/deploy-prod.sh` synced code and rebuilt api/web with `docker-compose.prod.yml`; existing PostgreSQL volume intact (1 board, 7 publications); `BILLING_ENABLED=1`, price **1 Star**, `BILLING_ENFORCE=0`; `/health/ready` 200 postgres; unauthenticated billing route 403 (registered), no live Stars payment yet |
+| prod billing deploy (2026-12-09) | `./scripts/deploy-prod.sh` synced code and rebuilt api/web with `docker-compose.prod.yml`; existing PostgreSQL volume intact (1 board, 7 publications); `BILLING_ENABLED=1`, price **1 Star**, `BILLING_ENFORCE=0`; `/health/ready` 200 postgres; unauthenticated billing route 403 (registered) |
 | public HTTPS | permanent `https://chatlens.specgraph.tech/` on 443 via the platform Caddy ingress: valid Let's Encrypt cert, `managed.specgraph.tech` still healthy. Ingress config patched with backups `/srv/0al/platform/deploy/hosted-managed/Caddyfile.bak.*` and `docker-compose.hosted-managed-production.example.yml.bak.*` |
 | hosting | Timeweb VPS in Russia (`46.229.214.241`). Mini App loads directly and via a USA VPN exit; some VPN exit countries block/do not resolve Russian IPs (not a server issue). Let's Encrypt cert copied into the ingress and synced daily by `/usr/local/bin/chatlens-cert-sync.sh` (cron `/etc/cron.d/chatlens-cert`). |
 | Mini App (Telegram iOS) | menu button and catalog work; `POST /v1/auth/telegram` 200, `listings` 200; fixed the pre-auth 401 race. Menu button now `https://chatlens.specgraph.tech/?board=…` |
@@ -51,7 +52,7 @@ No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 SSRF/filter/membership fixes, subscription UI, JSON-LD/e2e and webhook mode. The
 committed slice `c5cc592`/`693c8ee` adds Stars billing/entitlement and automatic
 live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
-`BILLING_ENFORCE=0`. No live Stars payment smoke yet.
+`BILLING_ENFORCE=0`. Live 1-Star payment smoke passed on 2026-12-09.
 
 ## Implemented (maps to specs)
 
@@ -172,9 +173,8 @@ subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI, opt
 webhook-mode registration.
 
 Next:
-1. Live Telegram Stars smoke requires explicit operator approval; keep
-   `BILLING_ENFORCE=0` until the payment is verified.
-2. Add rate limiting/CSRF before public exposure, then enable enforcement.
+1. Add rate limiting/CSRF before public exposure, then enable enforcement.
+2. Recurring Stars subscriptions/cancellation remain out of MVP scope.
 
 Current operational nuances: `docs/OPERATIONS.md`.
 
@@ -194,8 +194,8 @@ Current operational nuances: `docs/OPERATIONS.md`.
 - The Mini App calls `Telegram.WebApp.openInvoice` for Stars invoices; the
   `invoiceClosed` callback refreshes entitlement after `paid` and shows
   cancelled/failed/pending states.
-- Production billing is enabled with `BILLING_ENFORCE=0`; enable enforcement only after live payment testing.
-- Recurring Stars subscriptions/cancellation and live payment smoke are pending.
+- Production billing is enabled with `BILLING_ENFORCE=0` and a successful 1-Star live payment; enable enforcement only after rate limiting/CSRF.
+- Recurring Stars subscriptions/cancellation and refund smoke are pending.
 - Rate limiting and CSRF protection are pending.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
   entities are decoded during extraction; `hh.ru` normally
