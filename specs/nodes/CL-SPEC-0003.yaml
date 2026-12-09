@@ -2,7 +2,7 @@ id: CL-SPEC-0003
 title: 'ChatLens — Access, Identity and Tenant Isolation'
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T16:00:00Z'
+updated_at: '2026-12-09T19:40:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -27,6 +27,8 @@ acceptance:
 - A valid initData exchange issues a short-lived bearer session, and invalid or expired sessions are rejected.
 - Membership is checked with getChatMember and fails closed when Telegram errors.
 - Administrator writes use an uncached getChatMember read.
+- A webhook request with a missing or wrong secret is rejected, while the configured secret is accepted.
+- Webhook mode registers a public HTTPS endpoint with the configured secret and allowed update types instead of starting polling.
 acceptance_evidence:
 - criterion: 'Forged, tampered and stale initData are rejected.'
   evidence: >-
@@ -37,6 +39,18 @@ acceptance_evidence:
     tests/api.test.ts `rejects a members-only catalog without a member identity`
     returns 401. This checks the identity gate; Telegram getChatMember is not
     exercised locally (BLOCKERS B2).
+- criterion: 'A revoked administrator loses protected operations after chat_member invalidation.'
+  evidence: >-
+    tests/api.session.test.ts `creates a board for verified admins and denies plain
+    members` changes the administrator status to member and the next uncached
+    protected write returns 403. chat_member-driven cache invalidation is accepted
+    by allowed_updates but is not yet exercised by a test.
+- criterion: 'A request for a Board the caller cannot access returns an error that does not reveal whether the Board exists.'
+  evidence: >-
+    tests/api.test.ts `rejects a members-only catalog without a member identity`
+    returns 401 for the existing Board without listing data. Non-disclosure between
+    an existing and a missing Board is not yet covered; GET /v1/boards/:id remains
+    public metadata by design.
 - criterion: 'No public endpoint returns Telegram identity, author_key or message links.'
   evidence: >-
     tests/api.test.ts `ingests a webhook and lists it without leaking identity`
@@ -56,6 +70,19 @@ acceptance_evidence:
     tests/telegram.membership.test.ts `bypasses the cache for administrator writes`;
     tests/api.session.test.ts `creates a board for verified admins and denies plain
     members`.
+- criterion: 'A webhook request with a missing or wrong secret is rejected, while the configured secret is accepted.'
+  evidence: >-
+    tests/api.test.ts `rejects webhook updates with a missing or wrong secret`
+    returns 401 for both cases, while `ingests a webhook and lists it without
+    leaking identity` accepts the configured secret and durably records the update.
+- criterion: 'Webhook mode registers a public HTTPS endpoint with the configured secret and allowed update types instead of starting polling.'
+  evidence: >-
+    tests/telegram.webhook.test.ts validates webhook mode registration with a
+    public HTTPS endpoint and configured secret, rejects missing token/URL/secret
+    and HTTP URLs, and performs no call outside webhook mode; tests/telegram.api.test.ts
+    `registers a webhook with the secret and allowed updates` checks the
+    setWebhook payload and allowed update types. src/server-entry.ts selects the
+    webhook branch instead of polling.
 specification:
   objective: >-
     Establish who may act on a Board, how Telegram identity is verified, and how
@@ -70,6 +97,7 @@ specification:
     - Board-scoped isolation for every read and write, including favorites and subscriptions.
     - Consistent error envelope that does not leak another Board's existence.
     - Rate limiting for auth, import and external fetch; CSRF protection for cookie sessions; HTTPS only.
+    - Optional webhook mode that registers the public HTTPS endpoint with the bot API instead of polling.
     out:
     - Message ingestion, catalog query semantics, billing and notification.
   behavior:
@@ -77,9 +105,11 @@ specification:
   - Client-supplied chat_id, role and initDataUnsafe are never trusted.
   - Private operational data, including subscription user IDs and author_key, is never exposed through public endpoints.
   - Membership is rechecked for access, not only at session creation.
+  - Polling and webhook modes are mutually exclusive for one bot instance.
   constraints:
   - Reject a missing or malformed Authorization/session with 401; deny insufficient role with 403; use 404 for unknown resources.
   - Membership failures fail closed: an unavailable membership check denies the operation.
+  - Webhook mode requires an explicitly configured secret and a public HTTPS URL; invalid configuration fails startup.
   bdd_scenarios:
   - id: CL-AUTH-001
     scenario: Forged initData is rejected
@@ -108,6 +138,21 @@ specification:
     - When a chat_member update is processed
     - And the user attempts a configuration change
     - Then the protected write is denied
+  - id: CL-AUTH-005
+    scenario: Webhook secret is enforced
+    steps:
+    - Given a configured Telegram webhook secret
+    - When a webhook request omits the secret or sends a different value
+    - Then the request is rejected with 401
+    - When the request uses the configured secret
+    - Then the update is accepted
+  - id: CL-AUTH-006
+    scenario: Webhook mode registers the endpoint
+    steps:
+    - Given TELEGRAM_MODE=webhook with a public HTTPS URL and explicit secret
+    - When the API starts
+    - Then setWebhook is called with the URL, secret and allowed update types
+    - And polling is not started
   open_questions:
   - Session lifetime and transport (cookie versus bearer) are not fixed by the ADR beyond "short-lived session".
   - Membership cache invalidation relies on chat_member updates that may be delayed or lost; the acceptable staleness window needs a decision.

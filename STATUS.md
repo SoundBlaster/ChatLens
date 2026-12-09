@@ -12,9 +12,10 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| `CL-SPEC-0007` acceptance evidence | shape + semantic validation clean: **11/11 criteria**, 8 BDD scenarios; sidecar regenerated |
+| Telegram webhook mode | `TELEGRAM_MODE=webhook` validates HTTPS URL/secret, rejects missing config, and calls `setWebhook` with allowed updates; polling remains the production mode. Unit coverage only; no production `setWebhook` smoke |
+| `CL-SPEC-0003`/`CL-SPEC-0007` acceptance evidence | shape + semantic validation clean; 10/10 and 11/11 criteria; sidecars regenerated |
 | `npx playwright test` (`e2e/browser.e2e.ts`) | **2 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
-| `npm test` (`vitest run`) | 20 files, **117 passed**, 10 PG skipped |
+| `npm test` (`vitest run`) | 21 files, **122 passed**, 10 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -36,7 +37,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: domain 28 (incl. subscriptions filters), ingestion 9, storage
 (SQLite) 13, api 19, telegram 9, auth.session 4, api.session 5, sources 16,
-workers 13 (enrichment 3 + notifications 10) = 117 default; plus `storage.pg` 10
+workers 13 (enrichment 3 + notifications 10) = 122 default; plus `storage.pg` 10
 gated by `TEST_DATABASE_URL` (skipped by default).
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commit `3fb9f73`
@@ -51,6 +52,9 @@ e2e/entity changes are not committed yet.
   invalid domain, TTL<=0, quota<1 rejected), versioned board creation and
   `PATCH /v1/boards/:id` with `expectedVersion` (409 on stale), immutable
   `board_configs` history.
+- `CL-SPEC-0003 Access/identity`: optional `TELEGRAM_MODE=webhook` registration
+  (`setWebhook`, explicit HTTPS URL/secret, allowed updates) with the existing
+  secret-validated webhook route; polling remains available.
 - `CL-SPEC-0003 Access/identity`: initData HMAC + constant-time compare, stale
   (`>300s`) and forged rejection; bearer session issuance (HMAC token, TTL 1h)
   from `/v1/auth/telegram`; member gate via `getChatMember` (cache 60s) and admin
@@ -144,11 +148,12 @@ e2e/entity changes are not committed yet.
 
 Done: real Telegram access (session + `getChatMember`), permanent HTTPS
 `https://chatlens.specgraph.tech/`, enrichment worker with SSRF guard, cert sync,
-subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI.
+subscriptions/outbox/bot delivery backend, Mini App «Подписки» UI, optional
+webhook-mode registration.
 
 Next:
-1. Commit the HTML-entity fix and Playwright e2e slice; redeploy API if needed.
-2. Webhook (optional; polling works).
+1. Commit the webhook-mode slice.
+2. Real Telegram webhook smoke (optional; polling remains the production path).
 3. **Billing / entitlement — last (explicit decision).**
 
 Current operational nuances: `docs/OPERATIONS.md`.
@@ -162,7 +167,7 @@ Current operational nuances: `docs/OPERATIONS.md`.
 - If an author already has `max_active_per_author` active publications, new live
   messages are skipped without a user-facing notice; old listings must be
   hidden/expired or the board quota raised before reposting.
-- Real Telegram webhook (polling is used instead).
+- Webhook mode has unit coverage but no production `setWebhook` smoke yet.
 - Stars billing/entitlement, rate limiting, CSRF.
 - Source metadata depends on the site (Open Graph/JSON-LD), and JSON-LD string
   entities are decoded during extraction; `hh.ru` normally

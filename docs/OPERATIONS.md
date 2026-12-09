@@ -52,6 +52,20 @@
   гарантирован, только если бот администратор; перечислить участников канала
   нельзя — «доступ только участникам» для каналов ограничен.
 
+### Webhook mode (опционально)
+
+```
+TELEGRAM_MODE=webhook
+TELEGRAM_WEBHOOK_URL=https://chatlens.specgraph.tech/v1/telegram/webhook/default
+TELEGRAM_WEBHOOK_SECRET=<случайный секрет>
+```
+
+- На старте API вызывает `setWebhook` с `allowed_updates`; URL обязан быть публичным
+  HTTPS, секрет — задан явно (пустой секрет = ошибка старта).
+- Polling и webhook взаимоисключающие: не запускайте оба для одного бота.
+- Проверка регистрации: `getWebhookInfo` (не печатать токен/секрет в логи).
+- Если `setWebhook` не удался, процесс завершается, чтобы не работать «молча».
+
 ## 4. Запуск / остановка поллера
 
 ```sh
@@ -122,7 +136,7 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**117 passed**, 10 PG skipped); browser e2e
+- Тесты: по умолчанию SQLite (**122 passed**, 10 PG skipped); browser e2e
   `npx playwright test` (**2 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
   (10 passed).
@@ -189,8 +203,9 @@ enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing �
 подписки/outbox/worker доставки в бота, UI подписок, browser e2e (Playwright),
 cert sync.
 
-Ещё не сделано: webhook (используется polling; опционально), Stars
-billing/entitlement, rate limiting/CSRF.
+Webhook mode реализован (unit-тесты), но production `setWebhook` smoke ещё не
+проводился; используется polling. Ещё не сделано: Stars billing/entitlement,
+rate limiting/CSRF.
 Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job
 уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
 TTL/status публикации, membership и лимит `max_active_per_author` (при полной

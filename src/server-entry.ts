@@ -6,6 +6,7 @@ import { createGenericSourceAdapter } from "./sources/adapter.js";
 import { TelegramApi } from "./telegram/api.js";
 import { TelegramMembershipGateway } from "./telegram/membership.js";
 import { runPolling } from "./telegram/polling.js";
+import { configureTelegramWebhook } from "./telegram/webhook-setup.js";
 import { runWorker } from "./worker/enrichment.js";
 import { runNotificationWorker } from "./worker/notifications.js";
 
@@ -22,12 +23,13 @@ if (!databaseUrl && databasePath !== ":memory:") {
 const repo = await createRepository({ databaseUrl, sqlitePath: databasePath });
 const botToken = process.env.TELEGRAM_BOT_TOKEN;
 const sessionSecret = process.env.SESSION_SECRET ?? "local-dev-session-secret";
+const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET ?? "local-dev-secret";
 const fakeAuth = (process.env.TELEGRAM_FAKE_AUTH ?? "1") !== "0";
 const botApi = botToken ? new TelegramApi({ token: botToken }) : undefined;
 const membership = botApi ? new TelegramMembershipGateway(botApi) : undefined;
 const app = buildApp({
   repo,
-  webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET ?? "local-dev-secret",
+  webhookSecret,
   ...(botToken ? { botToken } : {}),
   sessionSecret,
   fakeAuth,
@@ -37,6 +39,7 @@ const app = buildApp({
 
 const pollingController = new AbortController();
 let pollingStarted = false;
+let webhookConfigured = false;
 const telegramMode = process.env.TELEGRAM_MODE ?? "off";
 
 const workerController = new AbortController();
@@ -66,7 +69,20 @@ if (process.env.ENRICHMENT_WORKER === "1") {
   }
 }
 
-if (telegramMode === "polling" && botApi) {
+if (telegramMode === "webhook") {
+  try {
+    webhookConfigured = await configureTelegramWebhook({
+      mode: telegramMode,
+      ...(botApi ? { api: botApi } : {}),
+      ...(process.env.TELEGRAM_WEBHOOK_URL ? { url: process.env.TELEGRAM_WEBHOOK_URL } : {}),
+      secret: process.env.TELEGRAM_WEBHOOK_SECRET ?? "",
+      log: (line) => app.log.info(line),
+    });
+  } catch (error) {
+    app.log.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+} else if (telegramMode === "polling" && botApi) {
   try {
     await botApi.deleteWebhook();
   } catch (error) {
@@ -80,6 +96,9 @@ if (telegramMode === "polling" && botApi) {
     log: (line) => app.log.info(line),
   });
   pollingStarted = true;
+} else if (telegramMode !== "off") {
+  app.log.error(`unsupported TELEGRAM_MODE: ${telegramMode}`);
+  process.exit(1);
 }
 
 const shutdown = async (): Promise<void> => {
@@ -98,7 +117,7 @@ try {
   app.log.info(
     `ChatLens listening on ${address} (${repo.kind}${
       pollingStarted ? ", telegram polling" : ""
-    }${workerStarted ? ", enrichment worker" : ""}${
+    }${webhookConfigured ? ", telegram webhook" : ""}${workerStarted ? ", enrichment worker" : ""}${
       notificationWorkerStarted ? ", notification worker" : ""
     })`,
   );

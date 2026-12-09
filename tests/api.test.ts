@@ -214,6 +214,23 @@ describe("HTTP API", () => {
     expect(response.statusCode).toBe(422);
   });
 
+  it("rejects webhook updates with a missing or wrong secret", async () => {
+    await createBoard();
+    const missing = await app.inject({
+      method: "POST",
+      url: "/v1/telegram/webhook/bot",
+      payload: update(8),
+    });
+    expect(missing.statusCode).toBe(401);
+    const wrong = await app.inject({
+      method: "POST",
+      url: "/v1/telegram/webhook/bot",
+      headers: { "x-telegram-bot-api-secret-token": "wrong" },
+      payload: update(8),
+    });
+    expect(wrong.statusCode).toBe(401);
+  });
+
   it("ingests a webhook and lists it without leaking identity", async () => {
     const board = await createBoard();
     expect(board.statusCode).toBe(201);

@@ -7,7 +7,7 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 |---|---|---|
 | FR-01 Board connect | partial | real `getChatMember` admin path implemented behind `TELEGRAM_FAKE_AUTH=0`; default local fake-admin headers; `tests/api.session.test.ts` |
 | FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, board uniqueness per chat/topic, `tests/domain.config.test.ts`, `tests/api.test.ts` |
-| FR-03 Live ingestion | yes | `src/ingestion/*`, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts` |
+| FR-03 Live ingestion | yes | `src/ingestion/*`, secret-validated webhook route, optional `TELEGRAM_MODE=webhook` registration, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts`, `tests/api.test.ts`, `tests/telegram.webhook.test.ts` |
 | FR-04 Backfill | partial | `src/services/import.ts`, `tests/api.test.ts` (import); browser parser pending |
 | FR-05 Catalog | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` (both templates, unknown fields, board isolation) |
 | FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, quota in `sqlite.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts` |

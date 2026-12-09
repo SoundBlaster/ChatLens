@@ -24,8 +24,10 @@ Environment:
 | `HOST` | `127.0.0.1` | bind host |
 | `DATABASE_URL` | unset | PostgreSQL URL; when set, PostgreSQL is used |
 | `DATABASE_PATH` | `.data/chatlens.db` | SQLite file when `DATABASE_URL` is unset (`:memory:` allowed) |
-| `TELEGRAM_WEBHOOK_SECRET` | `local-dev-secret` | fake webhook secret header |
-| `TELEGRAM_BOT_TOKEN` | unset | enables `/v1/auth/telegram` initData verification |
+| `TELEGRAM_MODE` | `off` | `off`, `polling`, or `webhook` |
+| `TELEGRAM_WEBHOOK_SECRET` | `local-dev-secret` | webhook secret header; required explicitly in webhook mode |
+| `TELEGRAM_WEBHOOK_URL` | unset | public HTTPS webhook URL for `TELEGRAM_MODE=webhook` |
+| `TELEGRAM_BOT_TOKEN` | unset | enables `/v1/auth/telegram`, bot delivery and webhook registration |
 
 ## Local quickstart
 
@@ -90,6 +92,19 @@ its own API on `:3001`.
 Polling calls `deleteWebhook` first. Group messages with a real `from` become
 active under automatic moderation; channel posts have no author and are stored
 as `pending` (quarantine), so they need an admin approve.
+
+### Webhook mode (optional production path)
+
+```sh
+TELEGRAM_MODE=webhook
+TELEGRAM_WEBHOOK_SECRET=<random secret>
+TELEGRAM_WEBHOOK_URL=https://chatlens.example/v1/telegram/webhook/default
+```
+
+On startup the API calls `setWebhook` with that URL, the secret and the allowed
+update types. The URL must be public HTTPS; the secret must be set explicitly.
+Webhook and polling are mutually exclusive — never run both for one bot. If
+registration fails, startup fails instead of silently receiving nothing.
 
 ## Docker (local, PostgreSQL)
 

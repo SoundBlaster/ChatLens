@@ -45,6 +45,22 @@ describe("TelegramApi", () => {
     expect(body["allowed_updates"]).toContain("edited_channel_post");
   });
 
+  it("registers a webhook with the secret and allowed updates", async () => {
+    let body: Record<string, unknown> = {};
+    const api = new TelegramApi({
+      token: "t",
+      fetcher: fakeFetch((_url, init) => {
+        body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return jsonResponse({ ok: true, result: true });
+      }),
+    });
+    await expect(api.setWebhook("https://chatlens.example/hook", "secret")).resolves.toBe(true);
+    expect(body["url"]).toBe("https://chatlens.example/hook");
+    expect(body["secret_token"]).toBe("secret");
+    expect(body["allowed_updates"]).toContain("message");
+    expect(body["allowed_updates"]).toContain("chat_member");
+  });
+
   it("throws TelegramApiError on an error envelope", async () => {
     const api = new TelegramApi({
       token: "t",
