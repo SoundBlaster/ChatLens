@@ -43,6 +43,24 @@ describe("TelegramMembershipGateway", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("retries a transient Telegram error once", async () => {
+    let calls = 0;
+    const gateway = new TelegramMembershipGateway(
+      {
+        getChatMember: async () => {
+          calls += 1;
+          if (calls === 1) throw new Error("timeout");
+          return { status: "creator" };
+        },
+      },
+      60_000,
+      () => 0,
+      0,
+    );
+    expect(await gateway.getStatusUncached("-1001", 42)).toBe("creator");
+    expect(calls).toBe(2);
+  });
+
   it("fails closed on Telegram errors", async () => {
     const gateway = new TelegramMembershipGateway(
       {
@@ -52,6 +70,7 @@ describe("TelegramMembershipGateway", () => {
       },
       60_000,
       () => 0,
+      0,
     );
     expect(await gateway.getStatus("-1001", 42)).toBeNull();
     expect(isMemberStatus(null)).toBe(false);

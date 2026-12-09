@@ -47,7 +47,7 @@
   поллер обработает сообщение без доски, событие запишется и offset уйдёт —
   сообщение не попадёт в каталог.
 - `allowed_updates`: `message`, `edited_message`, `channel_post`,
-  `edited_channel_post`, `chat_member`.
+  `edited_channel_post`, `chat_member`, `pre_checkout_query`.
 - Ограничения Bot API (не выдумывать): `getChatMember` для чужих пользователей
   гарантирован, только если бот администратор; перечислить участников канала
   нельзя — «доступ только участникам» для каналов ограничен.
@@ -138,7 +138,7 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**152 passed**, 11 PG skipped); browser e2e
+- Тесты: по умолчанию SQLite (**153 passed**, 11 PG skipped); browser e2e
   `npx playwright test` (**4 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
   (11 passed).
@@ -238,7 +238,9 @@ fuser -k 3001/tcp
 
 - Host `46.229.214.241` (Timeweb, SPb); domain `chatlens.specgraph.tech` with an A record at reg.ru.
 - ChatLens runs as compose project `chatlens-prod` (`db`, `api`, `web`) with
-  `TELEGRAM_FAKE_AUTH=0`, `TELEGRAM_MODE=polling`.
+  `TELEGRAM_FAKE_AUTH=0`, `TELEGRAM_MODE=webhook` and
+  `TELEGRAM_WEBHOOK_URL=https://chatlens.specgraph.tech/v1/telegram/webhook/default`.
+  Polling was unreliable on the container egress (missed `pre_checkout_query`).
 - `/opt/chatlens` is not a git checkout; sync source over rsync (exclude `.env`,
   `node_modules`, `dist`) and build with `docker-compose.prod.yml` explicitly.
 - Public 443 is owned by the Platform Caddy ingress (`managed.specgraph.tech`). We added a
@@ -270,8 +272,8 @@ enrichment/SSRF → subscriptions/outbox → browser e2e/worker → **billing �
 подписки/outbox/worker доставки в бота, UI подписок, browser e2e (Playwright),
 cert sync, Stars billing backend/webhook + refund reconciliation CLI.
 
-Webhook mode реализован (unit-тесты), но production `setWebhook` smoke ещё не
-проводился; используется polling. Stars billing/entitlement реализован в коде и
+Webhook mode включён в production, `setWebhook` принят, `pending_update_count=0`.
+Stars billing/entitlement реализован в коде и
 тестах, но live-платёж и production-включение ещё не выполнялись. Осталось:
 rate limiting/CSRF, recurring-подписки, production billing smoke.
 Перед доставкой пользователь должен запустить бота; при сбое `sendMessage` job

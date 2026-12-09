@@ -1,7 +1,7 @@
 # STATUS
 
 Date: 2026-12-09
-Mode: local default fake webhook + fake membership headers; production real Telegram (polling + `getChatMember`)
+Mode: local default fake webhook + fake membership headers; production real Telegram (webhook + `getChatMember`)
 Runtime: Node 22.23.5, strict TypeScript, Fastify 5.6.2
 Storage: PostgreSQL (`pg`) when `DATABASE_URL` is set; SQLite (`node:sqlite`) fallback for zero-dependency local runs and tests
 Dependencies pinned with `--save-exact`; `package-lock.json` present.
@@ -12,7 +12,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 |---|---|
 | `npm install --save-exact ...` | ok, lockfile written |
 | `npm run typecheck` (`tsc --noEmit`) | exit 0 |
-| Telegram webhook mode | `TELEGRAM_MODE=webhook` validates HTTPS URL/secret, rejects missing config, and calls `setWebhook` with allowed updates; polling remains the production mode. Unit coverage only; no production `setWebhook` smoke |
+| Telegram webhook mode | `TELEGRAM_MODE=webhook` validates HTTPS URL/secret, rejects missing config, and calls `setWebhook` with allowed updates; production now uses webhook, `setWebhook` smoke succeeded |
 | `CL-SPEC-0002/0004/0007/0008` acceptance evidence | shape + semantic validation clean; 6/6, 12/12, 11/11 and 6/6 criteria; sidecars regenerated |
 | billing unit/API/storage | `tests/domain.billing.test.ts` (5), `tests/billing.service.test.ts` (9), `tests/api.billing.test.ts` (6), SQLite/PG payment tests; wrong payer/amount, replay, expiry gating, invoice non-activation, self-hosted 404, refund recomputation |
 | billing webhook wiring | `pre_checkout_query` answered and `successful_payment` recorded after signed payload/amount/payer checks; polling and webhook modes share the service |
@@ -20,10 +20,11 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | billing layout screenshots | `/tmp/chatlens-shots-billing3` at 234/312/375/768; panel, buttons and select controls fit, select text no longer clipped |
 | quota eviction screenshots | `/tmp/chatlens-shots-quota` at 234/312/375/768; «Мои» shows 5 active cards plus an `evicted` badge for the oldest item, no horizontal overflow or clipped controls |
 | `npx playwright test` (`e2e/browser.e2e.ts`) | **4 passed**: both templates, unknown fields, cross-board isolation, opt-in subscription save/reload/delete, admin billing panel, fake `openInvoice` invoice launch, no overflow at 234/312/375/768 |
-| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **152 passed**, 11 PG skipped |
+| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **153 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
+| prod Telegram webhook switch (2026-12-09) | polling had 38 `fetch failed` errors/hour; `pre_checkout_query` was missed and a 1-Star invoice closed unpaid. `TELEGRAM_MODE=webhook`, `TELEGRAM_WEBHOOK_URL=https://chatlens.specgraph.tech/v1/telegram/webhook/default`; setWebhook succeeded, `getWebhookInfo` pending 0; membership reads now retry once on transient Telegram errors |
 | prod billing deploy (2026-12-09) | `./scripts/deploy-prod.sh` synced code and rebuilt api/web with `docker-compose.prod.yml`; existing PostgreSQL volume intact (1 board, 7 publications); `BILLING_ENABLED=1`, price **1 Star**, `BILLING_ENFORCE=0`; `/health/ready` 200 postgres; unauthenticated billing route 403 (registered), no live Stars payment yet |
 | public HTTPS | permanent `https://chatlens.specgraph.tech/` on 443 via the platform Caddy ingress: valid Let's Encrypt cert, `managed.specgraph.tech` still healthy. Ingress config patched with backups `/srv/0al/platform/deploy/hosted-managed/Caddyfile.bak.*` and `docker-compose.hosted-managed-production.example.yml.bak.*` |
 | hosting | Timeweb VPS in Russia (`46.229.214.241`). Mini App loads directly and via a USA VPN exit; some VPN exit countries block/do not resolve Russian IPs (not a server issue). Let's Encrypt cert copied into the ingress and synced daily by `/usr/local/bin/chatlens-cert-sync.sh` (cron `/etc/cron.d/chatlens-cert`). |
@@ -41,7 +42,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 152 default SQLite/unit/API tests across 23 executed files; plus
+Test breakdown: 153 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
 against the local `postgres:16-alpine`). Playwright browser e2e is 4 passed.
 
@@ -187,7 +188,8 @@ Current operational nuances: `docs/OPERATIONS.md`.
   Publication `evicted` and publishes the new one; the source Telegram message is
   retained and the evicted card disappears from the catalog. History import still
   skips over-quota records instead of evicting live data.
-- Webhook mode has unit coverage but no production `setWebhook` smoke yet.
+- Webhook mode is active in production and `setWebhook` succeeded; an ingestion
+  smoke after the switch is still pending.
 - Billing UI is admin-only; there is no member-facing payment prompt.
 - The Mini App calls `Telegram.WebApp.openInvoice` for Stars invoices; the
   `invoiceClosed` callback refreshes entitlement after `paid` and shows

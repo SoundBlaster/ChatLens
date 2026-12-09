@@ -9,6 +9,7 @@ export class TelegramMembershipGateway {
     private readonly api: Pick<TelegramApi, "getChatMember">,
     private readonly ttlMs = 60_000,
     private readonly clock: () => number = Date.now,
+    private readonly retryDelayMs = 100,
   ) {}
 
   /** Cached membership read; fails closed (null) on any Telegram error. */
@@ -33,13 +34,17 @@ export class TelegramMembershipGateway {
     chatId: string,
     userId: string | number,
   ): Promise<ChatMemberStatus | null> {
-    try {
-      const member = await this.api.getChatMember(chatId, userId);
-      this.cache.set(key, { status: member.status, expiresAt: this.clock() + this.ttlMs });
-      return member.status;
-    } catch {
-      return null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const member = await this.api.getChatMember(chatId, userId);
+        this.cache.set(key, { status: member.status, expiresAt: this.clock() + this.ttlMs });
+        return member.status;
+      } catch {
+        if (attempt === 1) return null;
+        await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
+      }
     }
+    return null;
   }
 }
 
