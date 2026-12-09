@@ -21,12 +21,153 @@ declare global {
         expand?: () => void;
         openLink?: (url: string) => void;
         openInvoice?: (url: string, callback?: (status: string) => void) => void;
+        colorScheme?: "light" | "dark";
       };
     };
   }
 }
 
 type Tab = "catalog" | "favorites" | "mine" | "subscriptions" | "rules";
+type Theme = "light" | "dark";
+type IconName =
+  | "catalog"
+  | "favorites"
+  | "mine"
+  | "subscriptions"
+  | "rules"
+  | "moon"
+  | "sun"
+  | "filter"
+  | "sliders"
+  | "link"
+  | "settings"
+  | "briefcase"
+  | "chevron"
+  | "search";
+
+const TAB_META: Record<Tab, { label: string; icon: IconName }> = {
+  catalog: { label: "Каталог", icon: "catalog" },
+  favorites: { label: "Избранное", icon: "favorites" },
+  mine: { label: "Мои", icon: "mine" },
+  subscriptions: { label: "Подписки", icon: "subscriptions" },
+  rules: { label: "Правила", icon: "rules" },
+};
+
+const ICON_PATHS: Record<IconName, JSX.Element> = {
+  catalog: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  favorites: <path d="M6 4h12v17l-6-4-6 4z" />,
+  mine: (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c.7-4 3.2-6 7-6s6.3 2 7 6" />
+    </>
+  ),
+  subscriptions: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />,
+  rules: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 10.5v5M12 7.5h.01" />
+    </>
+  ),
+  moon: <path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </>
+  ),
+  filter: <path d="M4 6h16M7 12h10M10 18h4" />,
+  sliders: (
+    <>
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
+    </>
+  ),
+  link: <path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" />,
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="3" y="7" width="18" height="14" rx="3" />
+      <path d="M8 7V4h8v3M3 12h18" />
+    </>
+  ),
+  chevron: <path d="m6 9 6 6 6-6" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </>
+  ),
+};
+
+function Icon({ name }: { name: IconName }): JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+function visibilityLabel(visibility: string): string {
+  if (visibility === "active") return "В эфире";
+  if (visibility === "pending") return "На проверке";
+  if (visibility === "hidden") return "Скрыто";
+  if (visibility === "rejected") return "Отклонено";
+  if (visibility === "expired") return "Истекло";
+  if (visibility === "evicted") return "Вытеснено";
+  return visibility;
+}
+
+function primaryAmount(entity: Record<string, unknown>, template: Template): string | null {
+  if (template === "product_v1") {
+    const price = asNumber(entity["price_amount"]);
+    const currency = asText(entity["currency"]);
+    if (price !== null) return `${price}${currency ? ` ${currency}` : ""}`;
+    return null;
+  }
+  const min = asNumber(entity["salary_min"]);
+  const max = asNumber(entity["salary_max"]);
+  const currency = asText(entity["currency"]);
+  if (min === null && max === null) return null;
+  return `${min ?? "…"}–${max ?? "…"}${currency ? ` ${currency}` : ""}`;
+}
+
+function listingTags(entity: Record<string, unknown>, template: Template): string[] {
+  const tags: string[] = [];
+  if (template === "product_v1") {
+    for (const key of ["category", "condition"]) {
+      const value = asText(entity[key]);
+      if (value) tags.push(value);
+    }
+    return tags;
+  }
+  const remote = entity["remote"];
+  if (typeof remote === "boolean") tags.push(remote ? "Удалённо" : "В офисе");
+  for (const key of ["seniority", "location"]) {
+    const value = asText(entity[key]);
+    if (value) tags.push(value);
+  }
+  const skills = entity["skills"];
+  if (Array.isArray(skills)) {
+    for (const skill of skills) {
+      if (typeof skill === "string" && skill.trim() !== "") tags.push(skill);
+    }
+  }
+  return tags;
+}
 
 const PRODUCT_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["category", "Категория"],
@@ -98,37 +239,6 @@ function parseDomains(value: string): string[] {
     .filter((domain) => domain !== "");
 }
 
-function entityRows(entity: Record<string, unknown>, template: Template): Array<[string, string]> {
-  const rows: Array<[string, string]> = [];
-  const push = (label: string, value: string | null): void => {
-    if (value) rows.push([label, value]);
-  };
-  if (template === "product_v1") {
-    const price = asNumber(entity["price_amount"]);
-    const currency = asText(entity["currency"]);
-    if (price !== null) push("Цена", `${price}${currency ? ` ${currency}` : ""}`);
-    push("Категория", asText(entity["category"]));
-    push("Состояние", asText(entity["condition"]));
-    push("Локация", asText(entity["location"]));
-  } else {
-    push("Компания", asText(entity["company"]));
-    const min = asNumber(entity["salary_min"]);
-    const max = asNumber(entity["salary_max"]);
-    const currency = asText(entity["currency"]);
-    if (min !== null || max !== null) {
-      const range = `${min ?? "…"}–${max ?? "…"}${currency ? ` ${currency}` : ""}`;
-      push("Зарплата", range);
-    }
-    const remote = entity["remote"];
-    if (typeof remote === "boolean") push("Удалённо", remote ? "да" : "нет");
-    push("Уровень", asText(entity["seniority"]));
-    push("Локация", asText(entity["location"]));
-    const skills = entity["skills"];
-    if (Array.isArray(skills) && skills.length > 0) push("Навыки", skills.join(", "));
-  }
-  return rows;
-}
-
 function ListingCard({
   item,
   template,
@@ -142,29 +252,42 @@ function ListingCard({
   onHide: (item: Listing) => void;
   onApprove: (item: Listing) => void;
 }): JSX.Element {
-  const title = asText(item.entity["title"]) ?? hostOf(item.canonicalUrl);
-  const rows = entityRows(item.entity, template);
+  const host = hostOf(item.canonicalUrl);
+  const title = asText(item.entity["title"]) ?? host;
+  const amount = primaryAmount(item.entity, template);
+  const tags = listingTags(item.entity, template);
+  const subtitle =
+    (template === "vacancy_v1" ? asText(item.entity["company"]) : asText(item.entity["location"])) ??
+    host;
+  const sourceDate = new Date(item.sourceDate).toLocaleDateString("ru-RU");
   return (
     <article className="card">
-      <header className="card__head">
-        <h3>{title}</h3>
-        <span className={`badge badge--${item.visibility}`}>{item.visibility}</span>
+      <header className="card__source">
+        <span className="card__avatar" aria-hidden="true">
+          {host.slice(0, 2).toUpperCase()}
+        </span>
+        <span className="card__sourceText">
+          <b>{host}</b>
+          <small>{sourceDate}</small>
+        </span>
+        <span className={`badge badge--${item.visibility}`}>{visibilityLabel(item.visibility)}</span>
       </header>
-      <dl>
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <h3>{title}</h3>
+      <p className="card__subtitle">{subtitle}</p>
+      {amount ? <p className="card__amount">{amount}</p> : null}
+      {tags.length > 0 ? (
+        <div className="tags">
+          {tags.map((tag) => (
+            <span className="tag" key={tag}>
+              {tag}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <footer className="card__foot">
-        <a href={item.canonicalUrl} target="_blank" rel="noreferrer noopener">
-          {hostOf(item.canonicalUrl)} ↗
+        <a className="card__link" href={item.canonicalUrl} target="_blank" rel="noreferrer noopener">
+          Открыть · {host} ↗
         </a>
-        <time dateTime={item.sourceDate}>
-          {new Date(item.sourceDate).toLocaleDateString("ru-RU")}
-        </time>
         {admin ? (
           <span className="card__admin">
             <button type="button" onClick={() => onHide(item)}>
@@ -221,6 +344,15 @@ export default function App(): JSX.Element {
   const [domainDraft, setDomainDraft] = useState("");
   const [domainsLoading, setDomainsLoading] = useState(false);
   const [domainsNotice, setDomainsNotice] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("chatlens.theme");
+    if (saved === "light" || saved === "dark") return saved;
+    const telegramScheme = window.Telegram?.WebApp?.colorScheme;
+    if (telegramScheme === "light" || telegramScheme === "dark") return telegramScheme;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  const [showFilters, setShowFilters] = useState(false);
+  const [showDev, setShowDev] = useState(() => !boardId);
 
   useEffect(() => {
     localStorage.setItem("chatlens.board", boardId);
@@ -231,6 +363,10 @@ export default function App(): JSX.Element {
   useEffect(() => {
     localStorage.setItem("chatlens.admin", admin ? "1" : "0");
   }, [admin]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("chatlens.theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     window.Telegram?.WebApp?.ready?.();
@@ -535,278 +671,416 @@ export default function App(): JSX.Element {
 
   const template = board?.entity_schema;
   const fields = template === "product_v1" ? PRODUCT_FIELDS : VACANCY_FIELDS;
+  const templateLabel = template === "product_v1" ? "Товары" : "Вакансии";
+  const pageTitle =
+    tab === "catalog"
+      ? "Объявления"
+      : tab === "favorites"
+        ? "Избранное"
+        : tab === "mine"
+          ? "Мои объявления"
+          : tab === "subscriptions"
+            ? "Подписки"
+            : "Правила";
+  const pageHint =
+    tab === "catalog"
+      ? "Ссылки из вашего сообщества"
+      : tab === "favorites"
+        ? "Сохранённые карточки"
+        : "Ваши публикации";
+  const activeFilterCount =
+    Object.values(filters).filter((value) => value.trim() !== "").length + (q.trim() ? 1 : 0);
 
   return (
     <main className="app">
       <header className="topbar">
-        <div>
-          <h1>ChatLens</h1>
-          <p>{board ? `${board.name} · ${board.entity_schema}` : "Локальное мини-приложение"}</p>
+        <div className="topbar__brand">
+          <span className="brandmark" aria-hidden="true">
+            <Icon name="briefcase" />
+          </span>
+          <div className="topbar__title">
+            <h1>ChatLens</h1>
+            <p>{board ? board.name : "Мини-приложение"}</p>
+          </div>
         </div>
-        <div className="controls">
-          <input
-            aria-label="Board id"
-            placeholder="board id"
-            value={boardDraft}
-            onChange={(event) => setBoardDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") openBoard();
-            }}
-          />
-          <button type="button" onClick={openBoard}>
-            Открыть
-          </button>
-          <input
-            aria-label="Telegram user id"
-            placeholder="user id"
-            value={userId}
-            onChange={(event) => setUserId(event.target.value)}
-          />
-          <label className="adminToggle">
-            <input
-              type="checkbox"
-              checked={admin}
-              onChange={(event) => setAdmin(event.target.checked)}
-            />
-            admin
-          </label>
-        </div>
+        <button
+          className="iconButton"
+          type="button"
+          aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+        >
+          <Icon name={theme === "dark" ? "sun" : "moon"} />
+        </button>
       </header>
 
-      <nav className="tabs">
-        {(["catalog", "favorites", "mine", "subscriptions", "rules"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            className={tab === value ? "tab tab--active" : "tab"}
-            onClick={() => setTab(value)}
-          >
-            {value === "catalog"
-              ? "Каталог"
-              : value === "favorites"
-                ? "Избранное"
-                : value === "mine"
-                  ? "Мои"
-                  : value === "subscriptions"
-                    ? "Подписки"
-                    : "Правила"}
-          </button>
-        ))}
-      </nav>
-
-      {admin && billing ? (
-        <section className="billing">
-          <div className="billing__head">
-            <div>
-              <h2>Оплата доски</h2>
-              <p className="hint">
-                {billing.active
-                  ? `Доступ активен до ${new Date(billing.expires_at ?? "").toLocaleDateString("ru-RU")}`
-                  : "Оплата ещё не активирована"} · {billing.price_stars} {billing.currency} / {billing.period_days} дней
-              </p>
-              <p className="hint">
-                {billing.enforced
-                  ? "После окончания оплаты участникам доступ закрывается."
-                  : "Тестовый режим: оплата работает, но доступ пока не блокируется."}
-              </p>
-            </div>
-            <span className={`badge badge--${billing.active ? "active" : "expired"}`}>
-              {billing.active ? "active" : "inactive"}
-            </span>
-          </div>
-          <div className="billing__actions">
-            <button type="button" onClick={() => void openBillingInvoice()} disabled={billingLoading}>
-              Получить счёт
+      <div className="app__main">
+        <details
+          className="devPanel"
+          open={showDev}
+          onToggle={(event) => setShowDev(event.currentTarget.open)}
+        >
+          <summary>
+            <Icon name="settings" />
+            <span>Подключение</span>
+          </summary>
+          <div className="devPanel__body">
+            <label className="field">
+              <span>Доска</span>
+              <input
+                aria-label="Board id"
+                placeholder="board id"
+                value={boardDraft}
+                onChange={(event) => setBoardDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") openBoard();
+                }}
+              />
+            </label>
+            <button className="primary" type="button" onClick={openBoard}>
+              Открыть
             </button>
-            <button type="button" onClick={() => void refreshBilling()} disabled={billingLoading}>
-              Обновить
-            </button>
-          </div>
-          {billingNotice ? <p className="hint">{billingNotice}</p> : null}
-        </section>
-      ) : null}
-
-      {admin && board ? (
-        <section className="settings">
-          <div className="settings__head">
-            <div>
-              <h2>Белый список ссылок</h2>
-              <p className="hint">
-                Бот принимает ссылки только с этих доменов. Поддомены разрешаются
-                автоматически: для <code>hh.ru</code> подойдёт <code>spb.hh.ru</code>.
-              </p>
-            </div>
-            <span className="badge badge--active">{board.allowed_domains.length}</span>
-          </div>
-          <label className="settings__label" htmlFor="allowedDomains">
-            Домены, по одному на строку
-          </label>
-          <textarea
-            id="allowedDomains"
-            aria-label="Домены для ссылок"
-            className="settings__input"
-            placeholder={"example.com\nhh.ru"}
-            value={domainDraft}
-            onChange={(event) => setDomainDraft(event.target.value)}
-          />
-          <div className="settings__actions">
-            <button
-              type="button"
-              onClick={() => void saveDomains()}
-              disabled={domainsLoading || parseDomains(domainDraft).length === 0}
-            >
-              Сохранить список
-            </button>
-          </div>
-          <p className="hint">
-            Можно вставить адрес со страницы: <code>https://hh.ru/vacancy/123</code> —
-            сохранится <code>hh.ru</code>.
-          </p>
-          {domainsNotice ? <p className="hint">{domainsNotice}</p> : null}
-        </section>
-      ) : null}
-
-      {tab === "catalog" && board ? (
-        <section className="filters">
-          <input
-            aria-label="Search"
-            placeholder="Поиск…"
-            value={q}
-            onChange={(event) => setQ(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void refreshLists("reset");
-            }}
-          />
-          {fields.map(([key, label]) => (
-            <input
-              key={key}
-              aria-label={label}
-              placeholder={label}
-              value={filters[key] ?? ""}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, [key]: event.target.value }))
-              }
-            />
-          ))}
-          {template === "vacancy_v1" ? (
-            <select
-              aria-label="Удалённо"
-              value={filters["remote"] ?? ""}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, remote: event.target.value }))
-              }
-            >
-              <option value="">Удалённо: любое</option>
-              <option value="true">Удалённо: да</option>
-              <option value="false">Удалённо: нет</option>
-            </select>
-          ) : null}
-          <button type="button" onClick={() => void refreshLists("reset")}>
-            Применить
-          </button>
-        </section>
-      ) : null}
-
-      {tab === "subscriptions" && board ? (
-        <section className="subscription">
-          <div className="subscription__head">
-            <div>
-              <h2>Подписка</h2>
-              <p className="hint">
-                {subscription
-                  ? subscription.enabled
-                    ? "Уведомления включены"
-                    : "Сохранено без уведомлений"
-                  : "Фильтр ещё не сохранён"}
-              </p>
-            </div>
-            <label className="adminToggle">
+            <label className="field">
+              <span>Пользователь</span>
+              <input
+                aria-label="Telegram user id"
+                placeholder="user id"
+                value={userId}
+                onChange={(event) => setUserId(event.target.value)}
+              />
+            </label>
+            <label className="toggleRow">
               <input
                 type="checkbox"
-                checked={subEnabled}
-                onChange={(event) => setSubEnabled(event.target.checked)}
+                checked={admin}
+                onChange={(event) => setAdmin(event.target.checked)}
               />
-              Уведомления ботом
+              <span>Администратор</span>
             </label>
           </div>
-          <div className="filters">
-            {fields.map(([key, label]) => (
-              <input
-                key={key}
-                aria-label={label}
-                placeholder={label}
-                value={subFilters[key] ?? ""}
-                onChange={(event) =>
-                  setSubFilters((current) => ({ ...current, [key]: event.target.value }))
-                }
-              />
-            ))}
-            {template === "vacancy_v1" ? (
-              <select
-                aria-label="Удалённо"
-                value={subFilters["remote"] ?? ""}
-                onChange={(event) =>
-                  setSubFilters((current) => ({ ...current, remote: event.target.value }))
-                }
-              >
-                <option value="">Удалённо: любое</option>
-                <option value="true">Удалённо: да</option>
-                <option value="false">Удалённо: нет</option>
-              </select>
-            ) : null}
-          </div>
-          <div className="subscription__actions">
-            <button type="button" onClick={() => void saveSubscription()} disabled={subLoading}>
-              Сохранить фильтр
-            </button>
-            {subscription ? (
-              <button type="button" onClick={() => void deleteSubscription()} disabled={subLoading}>
-                Удалить
-              </button>
-            ) : null}
-          </div>
-          <p className="hint">
-            Фильтр сохраняется для этой доски. Уведомления приходят только после включения и
-            запуска бота; без запуска бота доставка не удастся. Поля берутся из метаданных
-            источника: если сайт их не отдаёт, фильтр по ним не сработает.
-          </p>
-          {subLoading ? <p className="hint">Загрузка подписки…</p> : null}
-          {subNotice ? <p className="hint">{subNotice}</p> : null}
-        </section>
-      ) : null}
+        </details>
 
-      {tab === "rules" && board ? <Rules board={board} /> : null}
-
-      {error ? <p className="error">{error}</p> : null}
-      {!boardId ? <p className="hint">Укажи id доски и нажми «Открыть».</p> : null}
-      {loading ? <p className="hint">Загрузка…</p> : null}
-
-      {tab !== "subscriptions" && tab !== "rules" ? (
-        <>
-          <section className="grid">
-            {items.map((item) =>
-              template ? (
-                <ListingCard
-                  key={item.id}
-                  item={item}
-                  template={template}
-                  admin={admin}
-                  onHide={(listing) => void moderate(listing, "hide")}
-                  onApprove={(listing) => void moderate(listing, "approve")}
-                />
-              ) : null,
-            )}
+        {board ? (
+          <section className="boardCard" aria-label="Текущая доска">
+            <span className="boardCard__icon" aria-hidden="true">
+              <Icon name="briefcase" />
+            </span>
+            <span className="boardCard__body">
+              <b>{board.name}</b>
+              <small>
+                {templateLabel} · {board.allowed_domains.length} доменов
+              </small>
+            </span>
+            <span className="boardCard__meta">
+              {board.access === "members" ? "Участники" : "Публичная"}
+            </span>
           </section>
+        ) : null}
 
-          {items.length === 0 && boardId && !loading ? <p className="hint">Пусто.</p> : null}
-        </>
-      ) : null}
+        {tab !== "subscriptions" && tab !== "rules" ? (
+          <div className="pageHead">
+            <div>
+              <h2>{pageTitle}</h2>
+              <p className="hint">{pageHint}</p>
+            </div>
+            {tab === "catalog" && board ? (
+              <span className="livePill">
+                <span className="livePill__dot" aria-hidden="true" />
+                В эфире
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
-      {tab === "catalog" && nextCursor ? (
-        <button type="button" className="more" onClick={() => void refreshLists("more")}>
-          Показать ещё
-        </button>
-      ) : null}
+        {admin && billing ? (
+          <section className="panel billing">
+            <div className="panel__head">
+              <div>
+                <h2>Оплата доски</h2>
+                <p className="hint">
+                  {billing.active
+                    ? `Доступ активен до ${new Date(billing.expires_at ?? "").toLocaleDateString("ru-RU")}`
+                    : "Оплата ещё не активирована"}{" "}
+                  · {billing.price_stars} {billing.currency} / {billing.period_days} дней
+                </p>
+              </div>
+              <span className={`badge badge--${billing.active ? "active" : "expired"}`}>
+                {billing.active ? "Активна" : "Не активна"}
+              </span>
+            </div>
+            <p className="hint">
+              {billing.enforced
+                ? "После окончания оплаты участникам доступ закрывается."
+                : "Тестовый режим: оплата работает, но доступ пока не блокируется."}
+            </p>
+            <div className="actions">
+              <button
+                className="primary"
+                type="button"
+                onClick={() => void openBillingInvoice()}
+                disabled={billingLoading}
+              >
+                Получить счёт
+              </button>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => void refreshBilling()}
+                disabled={billingLoading}
+              >
+                Обновить
+              </button>
+            </div>
+            {billingNotice ? <p className="hint">{billingNotice}</p> : null}
+          </section>
+        ) : null}
+
+        {admin && board ? (
+          <section className="panel settings">
+            <div className="panel__head">
+              <div>
+                <h2>Белый список ссылок</h2>
+                <p className="hint">
+                  Бот принимает ссылки только с этих доменов. Поддомены разрешаются
+                  автоматически: для <code>hh.ru</code> подойдёт <code>spb.hh.ru</code>.
+                </p>
+              </div>
+              <span className="badge badge--active">{board.allowed_domains.length}</span>
+            </div>
+            <label className="field" htmlFor="allowedDomains">
+              <span>Домены, по одному на строку</span>
+              <textarea
+                id="allowedDomains"
+                aria-label="Домены для ссылок"
+                className="settings__input"
+                placeholder={"example.com\nhh.ru"}
+                value={domainDraft}
+                onChange={(event) => setDomainDraft(event.target.value)}
+              />
+            </label>
+            <div className="actions">
+              <button
+                className="primary"
+                type="button"
+                onClick={() => void saveDomains()}
+                disabled={domainsLoading || parseDomains(domainDraft).length === 0}
+              >
+                Сохранить список
+              </button>
+            </div>
+            <p className="hint">
+              Можно вставить адрес со страницы: <code>https://hh.ru/vacancy/123</code> —
+              сохранится <code>hh.ru</code>.
+            </p>
+            {domainsNotice ? <p className="hint">{domainsNotice}</p> : null}
+          </section>
+        ) : null}
+
+        {tab === "catalog" && board ? (
+          <section className="catalogTools">
+            <div className="searchRow">
+              <input
+                className="searchInput"
+                aria-label="Search"
+                placeholder="Должность, компания, город"
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void refreshLists("reset");
+                }}
+              />
+              <button
+                className={`iconButton iconButton--surface ${
+                  showFilters || activeFilterCount > 0 ? "is-active" : ""
+                }`}
+                type="button"
+                aria-label="Фильтры"
+                aria-expanded={showFilters || activeFilterCount > 0}
+                onClick={() => setShowFilters((visible) => !visible)}
+              >
+                <Icon name="sliders" />
+                {activeFilterCount > 0 ? (
+                  <span className="iconButton__count">{activeFilterCount}</span>
+                ) : null}
+              </button>
+            </div>
+            {showFilters || activeFilterCount > 0 ? (
+              <div className="filterPanel">
+                <div className="filterGrid">
+                  {fields.map(([key, label]) => (
+                    <input
+                      key={key}
+                      aria-label={label}
+                      placeholder={label}
+                      value={filters[key] ?? ""}
+                      onChange={(event) =>
+                        setFilters((current) => ({ ...current, [key]: event.target.value }))
+                      }
+                    />
+                  ))}
+                  {template === "vacancy_v1" ? (
+                    <select
+                      aria-label="Удалённо"
+                      value={filters["remote"] ?? ""}
+                      onChange={(event) =>
+                        setFilters((current) => ({ ...current, remote: event.target.value }))
+                      }
+                    >
+                      <option value="">Удалённо: любое</option>
+                      <option value="true">Удалённо: да</option>
+                      <option value="false">Удалённо: нет</option>
+                    </select>
+                  ) : null}
+                </div>
+                <button className="primary" type="button" onClick={() => void refreshLists("reset")}>
+                  Применить
+                </button>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {tab === "subscriptions" && board ? (
+          <section className="panel subscription">
+            <div className="panel__head">
+              <div>
+                <h2>Подписка</h2>
+                <p className="hint">
+                  {subscription
+                    ? subscription.enabled
+                      ? "Уведомления включены"
+                      : "Сохранено без уведомлений"
+                    : "Фильтр ещё не сохранён"}
+                </p>
+              </div>
+              <label className="toggleRow">
+                <input
+                  type="checkbox"
+                  checked={subEnabled}
+                  onChange={(event) => setSubEnabled(event.target.checked)}
+                />
+                <span>Уведомления ботом</span>
+              </label>
+            </div>
+            <div className="filterGrid">
+              {fields.map(([key, label]) => (
+                <input
+                  key={key}
+                  aria-label={label}
+                  placeholder={label}
+                  value={subFilters[key] ?? ""}
+                  onChange={(event) =>
+                    setSubFilters((current) => ({ ...current, [key]: event.target.value }))
+                  }
+                />
+              ))}
+              {template === "vacancy_v1" ? (
+                <select
+                  aria-label="Удалённо"
+                  value={subFilters["remote"] ?? ""}
+                  onChange={(event) =>
+                    setSubFilters((current) => ({ ...current, remote: event.target.value }))
+                  }
+                >
+                  <option value="">Удалённо: любое</option>
+                  <option value="true">Удалённо: да</option>
+                  <option value="false">Удалённо: нет</option>
+                </select>
+              ) : null}
+            </div>
+            <div className="actions">
+              <button
+                className="primary"
+                type="button"
+                onClick={() => void saveSubscription()}
+                disabled={subLoading}
+              >
+                Сохранить фильтр
+              </button>
+              {subscription ? (
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => void deleteSubscription()}
+                  disabled={subLoading}
+                >
+                  Удалить
+                </button>
+              ) : null}
+            </div>
+            <p className="hint">
+              Фильтр сохраняется для этой доски. Уведомления приходят только после включения и
+              запуска бота; без запуска бота доставка не удастся. Поля берутся из метаданных
+              источника: если сайт их не отдаёт, фильтр по ним не сработает.
+            </p>
+            {subLoading ? <p className="hint">Загрузка подписки…</p> : null}
+            {subNotice ? <p className="hint">{subNotice}</p> : null}
+          </section>
+        ) : null}
+
+        {tab === "rules" && board ? <Rules board={board} /> : null}
+
+        {error ? <p className="notice notice--error">{error}</p> : null}
+        {!boardId ? <p className="notice">Укажи id доски и нажми «Открыть».</p> : null}
+        {loading ? <p className="notice">Загрузка…</p> : null}
+
+        {tab !== "subscriptions" && tab !== "rules" ? (
+          <>
+            {items.length > 0 ? (
+              <section className="grid">
+                {items.map((item) =>
+                  template ? (
+                    <ListingCard
+                      key={item.id}
+                      item={item}
+                      template={template}
+                      admin={admin}
+                      onHide={(listing) => void moderate(listing, "hide")}
+                      onApprove={(listing) => void moderate(listing, "approve")}
+                    />
+                  ) : null,
+                )}
+              </section>
+            ) : null}
+
+            {items.length === 0 && boardId && !loading ? (
+              <div className="emptyState">
+                <b>Пусто.</b>
+                <span className="hint">Здесь появятся карточки из сообщений.</span>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === "catalog" && nextCursor ? (
+          <button
+            type="button"
+            className="secondary more"
+            onClick={() => void refreshLists("more")}
+          >
+            Показать ещё
+          </button>
+        ) : null}
+      </div>
+
+      <nav className="bottomNav" aria-label="Разделы">
+        {(["catalog", "favorites", "mine", "subscriptions", "rules"] as const).map((value) => {
+          const meta = TAB_META[value];
+          return (
+            <button
+              key={value}
+              type="button"
+              className={tab === value ? "navItem is-active" : "navItem"}
+              aria-label={meta.label}
+              aria-current={tab === value ? "page" : undefined}
+              onClick={() => setTab(value)}
+            >
+              <Icon name={meta.icon} />
+              <span className="navItem__label">{meta.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </main>
   );
 }

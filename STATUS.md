@@ -150,6 +150,30 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
   hostnames; subdomains continue to match by suffix. Saving updates the Rules
   tab immediately. API tests cover 200, 403, 409 and 422; browser e2e covers save
   and refresh; screenshots checked at 234/312/375/768.
+- `CL-SPEC-0012..0014 Design system specs`: derived from the visual language in
+  `ChatBoardsDesign/index.html` without changing product behavior. They cover
+  foundations (tokens, type, shape, icons, motion), components (header, nav,
+  board selector, search, chips, cards, panels, toast, states) and the
+  responsive/accessibility contract (234/312/375/768, nav anchoring, dark theme
+  coverage, contrast, focus, touch targets). Status is `outlined`; no UI
+  implementation or runtime code changed. Prototype measurements recorded the
+  current gaps: 1px overflow at 234px, wrapped amount, short-page nav anchoring,
+  2.92/3.24:1 light muted text and light-only colors outside the dark app column.
+  YAML parses, sidecar hashes match and graph-health observation is clean for all
+  three specs; app tests were not rerun because no app code changed.
+- Mini App redesign: `web/src/App.tsx` and `web/src/styles.css` now use the
+  prototype's visual language: light/dark semantic tokens, 440px Telegram column,
+  sticky bottom navigation, board card, compact search + filter panel, redesigned
+  listing cards, panels, rules and empty/error/loading states. Existing tabs,
+  admin billing/allowlist, subscriptions and API behavior are unchanged.
+- Visual verification used Playwright Chromium because Docker screenshots could
+  not run (the local user is not in the `docker` group). Checked 234/312/375/768:
+  `scrollWidth` equals viewport width at every size, amount text stays on one
+  line, bottom nav stays pinned and the last card clears it at scroll end; dark
+  theme was checked at 312 in the viewport. Screenshots:
+  `/tmp/chatlens-redesign-shots`. Tests: `npm run typecheck`, `npm test`
+  (**155 passed / 11 skipped**), `npm run build:web`, `npx playwright test`
+  (**6 passed**).
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
   isolation, opt-in subscription save/reload/delete and overflow at 234/312/375/768.
