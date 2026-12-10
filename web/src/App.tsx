@@ -1156,11 +1156,26 @@ export default function App(): JSX.Element {
                 ))}
               </div>
             </div>
+            <div className="settingsGroup">
+              <h3>Администрирование</h3>
+              <p className="hint">
+                Включает панели «Оплата доски» и «Белый список ссылок» в соответствующих
+                вкладках.
+              </p>
+              <label className="toggleRow">
+                <input
+                  type="checkbox"
+                  checked={admin}
+                  onChange={(event) => setAdmin(event.target.checked)}
+                />
+                <span>Администратор</span>
+              </label>
+            </div>
             {debug ? (
               <div className="settingsGroup">
                 <h3>Отладка</h3>
                 <p className="hint">
-                  Служебные поля для локальной проверки доски и администратора. В обычном
+                  Служебные поля для локальной проверки доски и пользователя. В обычном
                   режиме скрыты.
                 </p>
                 <label className="field">
@@ -1183,14 +1198,6 @@ export default function App(): JSX.Element {
                     value={userId}
                     onChange={(event) => setUserId(event.target.value)}
                   />
-                </label>
-                <label className="toggleRow">
-                  <input
-                    type="checkbox"
-                    checked={admin}
-                    onChange={(event) => setAdmin(event.target.checked)}
-                  />
-                  <span>Администратор</span>
                 </label>
               </div>
             ) : null}

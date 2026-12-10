@@ -175,6 +175,55 @@ test("keeps the catalog free of the old header, debug and admin panels", async (
   await expect(search).toHaveCSS("font-size", "16px");
 });
 
+test("shows the administrator option in Settings without debug", async ({ page, request }) => {
+  const board = await createBoard(request, "Admin Settings E2E", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Admin settings role", company: "Acme" },
+    "admin-settings",
+  );
+  await page.route("**/telegram-web-app.js", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  await page.addInitScript(() => {
+    const scope = globalThis as unknown as {
+      Telegram?: unknown;
+      __openSettings?: () => void;
+    };
+    scope.Telegram = {
+      WebApp: {
+        colorScheme: "light",
+        ready() {},
+        expand() {},
+        onEvent() {},
+        offEvent() {},
+        setHeaderColor() {},
+        setBottomBarColor() {},
+        SettingsButton: {
+          show() {},
+          hide() {},
+          onClick(callback: () => void) {
+            scope.__openSettings = callback;
+          },
+          offClick() {},
+        },
+      },
+    };
+  });
+  await openBoard(page, board.boardId, undefined, false);
+  await page.evaluate(() => {
+    const scope = globalThis as unknown as { __openSettings?: () => void };
+    scope.__openSettings?.();
+  });
+  await expect(page.getByRole("heading", { name: "Администрирование" })).toBeVisible();
+  const checkbox = page.getByRole("checkbox", { name: "Администратор" });
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  await expect(checkbox).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem("chatlens.admin"))).toBe("1");
+});
+
 test("toggles a favorite from the card and shows it in the favorites tab", async ({
   page,
   request,

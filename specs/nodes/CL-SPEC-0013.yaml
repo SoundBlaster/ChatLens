@@ -42,8 +42,8 @@ acceptance:
   styles; the native Telegram Settings item opens the theme sheet instead of a visible header control.
   On phones the theme sheet is a bottom sheet with rounded top corners, a flush bottom masked by the screen
   rounding, and safe-area padding; on desktop it floats with equal rounded corners.
-- Administrator billing and link-allowlist controls appear only on their owning tabs and never on the
-  catalog, favorites or subscriptions.
+- An Administrator toggle in the settings sheet enables the billing and link-allowlist controls, which
+  still appear only on their owning tabs and never on the catalog, favorites or subscriptions.
 - Interactive controls define default, pressed, active, disabled and focus-visible states; icon-only controls
   have accessible names and at least a 44x44px touch target.
 acceptance_evidence:
@@ -82,10 +82,12 @@ acceptance_evidence:
     safe-area padding; from 600px it floats with 20px corners. The close control is a 44px circle with
     an optically centered SVG cross and an accessible name. The old «Подключение» block is removed from
     normal screens and its debug fields are shown only with `?debug=1`.'
-- criterion: Administrator billing and link-allowlist controls appear only on their owning tabs and never
-    on the catalog, favorites or subscriptions.
-  evidence: Billing renders only when `tab === "mine"`; the allowlist settings panel renders only when
-    `tab === "rules"`. Browser e2e opens the catalog as an administrator and asserts that the old header,
+- criterion: An Administrator toggle in the settings sheet enables the billing and link-allowlist controls,
+    which still appear only on their owning tabs and never on the catalog, favorites or subscriptions.
+  evidence: The settings sheet exposes the `Администрирование` group with an `Администратор` checkbox;
+    it is visible without `?debug=1` and writes `chatlens.admin`. Billing renders only when `tab === "mine"`;
+    the allowlist settings panel renders only when `tab === "rules"`. Browser e2e turns the toggle on
+    and asserts it persists, and opens the catalog as an administrator to assert that the old header,
     debug panel, board card and «Оплата доски» heading are absent.
 - criterion: Interactive controls define default, pressed, active, disabled and focus-visible states;
     icon-only controls have accessible names and at least a 44x44px touch target.

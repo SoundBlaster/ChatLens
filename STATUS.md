@@ -24,7 +24,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | rules page screenshots | `/tmp/chatlens-shots-rules` at 234/312/375/768; «Правила» shows board values (example.com, 30 days, 5 cards), no horizontal overflow or clipped text |
 | allowlist panel screenshots | `/tmp/chatlens-shots-domains` at 234/312/375/768; admin textarea, save button and count badge remain usable with no horizontal overflow |
 | `CL-SPEC-0012..0014` design-spec update | status `specified`, maturity 0.6; canonical YAML lint clean; scenario sidecars regenerated and SHA-256 matched (4/6/5 scenarios) |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **8 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, card favorite add/open/remove, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **9 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, settings Administrator toggle persistence, card favorite add/open/remove, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
 | prod design feedback deploy (2026-12-10) | commit `8404241`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CjB4Rvh5.css` + `index-C0v3XYFc.js`; public URL 200 |
 | prod favorites/tabbar deploy (2026-12-10) | commit `2c1e222`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CS1wSpGb.css` + `index-C-X8r7Z7.js`; public URL 200 |
 | prod safe-area tabbar deploy (2026-12-10) | commit `b149b37`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-BUbpElrM.css` + `index-BM7extgT.js`; public URL 200 |
@@ -35,6 +35,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | import evidence + partial-record guard (2026-12-10) | `src/services/import.ts` rejects partial/non-string records before reading; tests cover expired history quota/no notification and anonymous quarantine; `CL-SPEC-0005`/`CL-SPEC-0009` have evidence for every criterion (0009 keeps fresh-Compose and full Telegram smoke pending); lint 14/14, sidecars 14/14 |
 | board-template spec gap (2026-12-10) | `CL-SPEC-0002` adds `CL-BOARD-004`, a 7th acceptance criterion and evidence; `tests/api.test.ts` creates both built-in templates and rejects an unsupported one; sidecar regenerated; blast radius is additive across `CL-SPEC-0001/0004/0006/0011` |
 | future application-engine specs (2026-12-10) | created `CL-SPEC-0015..0018` as outlined specs from `chatlens.pdf`: universal entity schema, declarative application spec, multi-view projections, application packages; no runtime code changed |
+| settings Administrator toggle (2026-12-10) | restored a visible «Администрирование» group in Settings; debug keeps only board/user; `CL-SPEC-0013` reconciled; e2e 9 passed; visual 234/312/375/768 with zero overflow and a 44px row |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -62,7 +63,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: 159 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 8 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 9 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -189,6 +190,15 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Settings Administrator toggle (2026-12-10): the settings sheet now has a
+  visible «Администрирование» group with an «Администратор» checkbox; the board
+  and user fields remain behind `?debug=1`. The toggle writes `chatlens.admin`
+  and enables the billing/allowlist panels on their owning tabs. `CL-SPEC-0013`
+  criterion and evidence now cover the toggle. Visual checks at 234/312/375/768:
+  zero horizontal overflow, 44px toggle row and 20px checkbox; screenshots
+  `/tmp/chatlens-fix-shots/settings-admin-*.png`. Commands: `npm run typecheck`,
+  `npm test` (**159 passed / 11 skipped**), `npm run build:web`, `npx playwright
+  test` (**9 passed**), spec lint (**18/18 passed**).
 - Future application-engine specs (2026-12-10): added four outlined specs
   sourced from `chatlens.pdf` without touching runtime code. `CL-SPEC-0015`
   defines a universal `EntitySchema` and bounded field types; `CL-SPEC-0016`
