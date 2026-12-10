@@ -81,7 +81,7 @@ async function openBoard(
   const suffix = tab ? `&tab=${tab}` : "";
   await page.goto(`/?board=${boardId}${suffix}`);
   await expect(page.getByRole("heading", { name: "ChatLens" })).toBeVisible();
-  await expect(page.locator(".card, .subscription, .rules").first()).toBeVisible();
+  await expect(page.locator(".card, .subscription, .rules, .panel").first()).toBeVisible();
 }
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -154,6 +154,27 @@ test("renders both templates, ignores unknown fields and isolates boards", async
   await expectNoOverflow(page);
 });
 
+test("keeps the catalog free of the old header, debug and admin panels", async ({
+  page,
+  request,
+}) => {
+  const board = await createBoard(request, "Clean Catalog E2E", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Clean catalog role", company: "Acme" },
+    "clean-catalog",
+  );
+  await openBoard(page, board.boardId, undefined, true);
+  await expect(page.locator(".topbar, .devPanel, .boardCard")).toHaveCount(0);
+  await expect(page.getByText("Подключение")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Оплата доски" })).toHaveCount(0);
+  const search = page.locator(".searchInput");
+  await expect(search).toHaveAttribute("type", "search");
+  await expect(search).toHaveAttribute("enterkeyhint", "search");
+  await expect(search).toHaveCSS("font-size", "16px");
+});
+
 test("shows plain-language board rules without catalog data", async ({ page, request }) => {
   const board = await createBoard(request, "Rules E2E", "vacancy_v1");
   await openBoard(page, board.boardId, "rules");
@@ -193,7 +214,7 @@ test("shows the billing panel to the administrator without blocking access", asy
     { title: "Billing role", company: "Acme" },
     "billing",
   );
-  await openBoard(page, board.boardId, undefined, true);
+  await openBoard(page, board.boardId, "mine", true);
   await expect(page.getByRole("heading", { name: "Оплата доски" })).toBeVisible();
   await expect(page.getByText(/Тестовый режим/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Получить счёт" })).toBeVisible();
@@ -220,7 +241,7 @@ test("opens Stars invoices with Telegram openInvoice", async ({ page, request })
       }),
     });
   });
-  await openBoard(page, board.boardId, undefined, true);
+  await openBoard(page, board.boardId, "mine", true);
   await expect(page.getByRole("heading", { name: "Оплата доски" })).toBeVisible();
   await page.evaluate(() => {
     const scope = globalThis as unknown as {

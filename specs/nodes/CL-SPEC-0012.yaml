@@ -1,10 +1,10 @@
 id: CL-SPEC-0012
-title: 'ChatLens — Design System Foundations'
+title: ChatLens — Design System Foundations
 kind: spec
 created_at: '2026-12-10T00:30:00Z'
-updated_at: '2026-12-10T00:30:00Z'
-status: outlined
-maturity: 0.3
+updated_at: '2026-12-10T04:57:23Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -18,72 +18,89 @@ source_refs:
 - ChatBoardsDesign/index.html
 - AGENTS.md
 - web/src/styles.css
+- web/src/App.tsx
 ontology_refs:
 - Board
 - Member
 - Administrator
 - Listing
 acceptance:
-- The design system defines semantic token roles for surfaces, background, text, muted text, accent and line, with a dark-theme override, and reserves explicit success, warning and danger roles before those states are used.
-- Typography uses a bounded scale for page title, section title, card title, body, caption and amount; the amount scale can shrink at 234px without breaking a number across lines.
-- Shape and spacing use a bounded scale for card, panel, button, input, chip, tag and icon radii plus 4/8/12/16/24 spacing steps; new UI does not add one-off values.
-- The icon language uses one 24px viewBox, 1.7 stroke and round caps; surfaces stay flat and elevation is expressed by surface and line tokens rather than shadows.
-- Motion uses short opacity and transform transitions and falls back to no non-essential motion when reduced motion is requested.
+- The design system defines semantic token roles for surfaces, background, text, muted text, accent and
+  line, with a dark-theme override, and reserves explicit success, warning and danger roles before those
+  states are used.
+- Typography uses a bounded scale for page title, section title, card title, body, caption and amount;
+  the amount scale can shrink at 234px without breaking a number across lines.
+- Shape and spacing use a bounded scale for card, panel, button, input, chip, tag and icon radii plus
+  4/8/12/16/24 spacing steps; new UI does not add one-off values.
+- The icon language uses one 24px viewBox, 1.7 stroke and round caps; surfaces stay flat and elevation
+  is expressed by surface and line tokens rather than shadows.
+- Motion uses short opacity and transform transitions and falls back to no non-essential motion when reduced
+  motion is requested.
+- Theme selection uses the same semantic roles in both themes, follows Telegram by default and does not
+  require a separate light/dark component branch.
 acceptance_evidence:
-- criterion: 'The design system defines semantic token roles for surfaces, background, text, muted text, accent and line, with a dark-theme override, and reserves explicit success, warning and danger roles before those states are used.'
-  evidence: >-
-    ChatBoardsDesign/index.html defines `--surface`, `--bg`, `--ink`,
-    `--muted`, `--blue` and `--line` on `#app` with dark overrides for the same
-    roles. Success, warning and danger are not tokenized yet: the live indicator
-    is an emoji and warning/danger states are absent. The foundation spec requires
-    those roles before new states use color directly.
-- criterion: 'Typography uses a bounded scale for page title, section title, card title, body, caption and amount; the amount scale can shrink at 234px without breaking a number across lines.'
-  evidence: >-
-    The prototype uses 15px body, 29px page title, 17px card title, 21px amount,
-    12px caption and 10px navigation labels. At 234px the amount
-    `100 000 – 140 000 ₽` wraps to two lines in the current prototype, so the
-    bounded amount scale is an implementation gap, not a completed behavior.
-- criterion: 'Shape and spacing use a bounded scale for card, panel, button, input, chip, tag and icon radii plus 4/8/12/16/24 spacing steps; new UI does not add one-off values.'
-  evidence: >-
-    ChatBoardsDesign/index.html currently mixes radii of 6, 9, 10, 12, 16 and
-    20px and spacing values of 4, 7, 8, 9, 11, 12, 13, 15, 16, 18 and 20px.
-    The foundation spec narrows these into named scales before implementation.
-- criterion: 'The icon language uses one 24px viewBox, 1.7 stroke and round caps; surfaces stay flat and elevation is expressed by surface and line tokens rather than shadows.'
-  evidence: >-
-    The prototype declares all inline icons with `viewBox="0 0 24 24"`,
-    `stroke-width:1.7`, `stroke-linecap:round` and `stroke-linejoin:round`; cards,
-    panels and navigation use flat surfaces with a 1px line token and no shadows.
-- criterion: 'Motion uses short opacity and transform transitions and falls back to no non-essential motion when reduced motion is requested.'
-  evidence: >-
-    The prototype only shows a toast removed after 2400ms and defines no
-    transitions or reduced-motion branch. The motion contract is therefore a
-    target for implementation rather than an observed behavior.
+- criterion: The design system defines semantic token roles for surfaces, background, text, muted text,
+    accent and line, with a dark-theme override, and reserves explicit success, warning and danger roles
+    before those states are used.
+  evidence: '`web/src/styles.css` defines `--surface`, `--bg`, `--ink`, `--muted`, `--accent`, `--line`,
+    `--success`, `--warning` and `--danger` on `:root`, with the same roles overridden under `:root[data-theme="dark"]`.
+    `body` and `.app` consume the page/background roles; components do not define a separate dark styling
+    branch.'
+- criterion: Typography uses a bounded scale for page title, section title, card title, body, caption
+    and amount; the amount scale can shrink at 234px without breaking a number across lines.
+  evidence: 'The app uses 26px page titles, 18-20px panel titles, 17px card titles, 14-16px body/control
+    text, 11-13px captions and 9px navigation labels. `.card__amount` uses `clamp(17px, 5.4vw, 21px)`
+    with `white-space: nowrap`, so the amount shrinks at 234px without breaking a number.'
+- criterion: Shape and spacing use a bounded scale for card, panel, button, input, chip, tag and icon
+    radii plus 4/8/12/16/24 spacing steps; new UI does not add one-off values.
+  evidence: '`web/src/styles.css` defines named radii for cards, panels, controls, buttons and tags plus
+    4/8/12/16/20/24 spacing tokens. The 234px filter layout uses the shared 10px component gap; remaining
+    responsive tweaks are breakpoint adjustments rather than new palette or component variants.'
+- criterion: The icon language uses one 24px viewBox, 1.7 stroke and round caps; surfaces stay flat and
+    elevation is expressed by surface and line tokens rather than shadows.
+  evidence: 'The shared `Icon` component renders inline SVG with `viewBox="0 0 24 24"`. `svg` uses `stroke-width:
+    1.7`, `stroke-linecap: round` and `stroke-linejoin: round`. Cards, panels and navigation are flat
+    surfaces with a 1px line token.'
+- criterion: Motion uses short opacity and transform transitions and falls back to no non-essential motion
+    when reduced motion is requested.
+  evidence: 'Shared button/navigation/link transitions animate color and border-color over 120ms. A global
+    `prefers-reduced-motion: reduce` branch reduces animation and transition durations to 0.01ms without
+    hiding content.'
+- criterion: Theme selection uses the same semantic roles in both themes, follows Telegram by default
+    and does not require a separate light/dark component branch.
+  evidence: '`App.tsx` reads `Telegram.WebApp.colorScheme` in `auto` mode, listens to `themeChanged`,
+    and exposes an optional auto/light/dark override in the Settings sheet. The resolved value is written
+    to `document.documentElement.dataset.theme`; both themes change token values rather than component
+    branches.'
 specification:
-  objective: >-
-    Give the ChatLens Mini App one small visual foundation that can be applied to
-    every existing screen without changing product behavior. The prototype
-    `ChatBoardsDesign/index.html` is the source of the visual language, not a
-    functional specification.
+  objective: Give the ChatLens Mini App one small visual foundation that can be applied to every existing
+    screen without changing product behavior. The prototype `ChatBoardsDesign/index.html` is the source
+    of the visual language, not a functional specification.
   scope:
     in:
     - Semantic color roles for light and dark themes.
     - Typography, spacing, radius, surface, icon and motion scales.
     - Token naming and usage rules for components.
+    - Telegram-driven theme resolution and an optional Settings override.
     - A reduced-motion contract.
   out:
-    - Navigation structure, tabs, feature behavior or business rules.
-    - Telegram API behavior, auth, billing, ingestion or storage.
-    - Brand naming, marketing copy or legal wording.
+  - Navigation structure, tabs, feature behavior or business rules.
+  - Telegram API behavior, auth, billing, ingestion or storage.
+  - Brand naming, marketing copy or legal wording.
   behavior:
-  - Components consume semantic roles such as surface, background, text, muted, accent and line; they do not repeat raw palette values.
+  - Components consume semantic roles such as surface, background, text, muted, accent and line; they
+    do not repeat raw palette values.
   - Dark theme overrides the same roles instead of defining a separate component styling branch.
+  - The resolved theme follows Telegram `colorScheme` by default; an explicit auto/light/dark override
+    lives in the Settings sheet, not in page chrome.
   - New components choose from the named scales before adding a new value.
   - Motion is optional decoration; the interface remains understandable without it.
   constraints:
   - The token layer must fit the existing React/Vite Mini App and not add a UI framework.
   - The design system must work at 234, 312, 375 and 768 pixels.
   - The system must preserve the existing flat visual character and must not add heavy shadows or decoration.
-  - Color contrast and focus treatment are owned by CL-SPEC-0014, but tokens must expose the roles that make them possible.
+  - Color contrast and focus treatment are owned by CL-SPEC-0014, but tokens must expose the roles that
+    make them possible.
   bdd_scenarios:
   - id: CL-DS-FOUND-001
     scenario: Component consumes semantic roles
@@ -103,10 +120,18 @@ specification:
     scenario: Reduced motion is respected
     steps:
     - Given a user who requests reduced motion
-    - When a toast or view transition appears
+    - When a notice or view transition appears
     - Then non-essential motion is disabled
     - And the content remains visible and usable
+  - id: CL-DS-FOUND-004
+    scenario: Theme follows Telegram by default
+    steps:
+    - Given Telegram reports a light or dark color scheme
+    - When the Mini App resolves the theme in auto mode
+    - Then it applies the matching semantic token set
+    - And an explicit Settings override can replace the resolved mode
   open_questions:
   - Whether the Mini App should use only system fonts or introduce a brand font is not decided.
-  - Whether the light palette should keep the current blue accent or adopt a Telegram theme accent is not decided.
-  - Whether success, warning and danger roles should follow Telegram's theme or be fixed is not decided.
+  - Whether the light palette should keep the current blue accent or adopt the Telegram accent is not
+    decided.
+  - Whether success, warning and danger roles should follow Telegram's theme or remain fixed is not decided.

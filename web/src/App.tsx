@@ -22,13 +22,23 @@ declare global {
         openLink?: (url: string) => void;
         openInvoice?: (url: string, callback?: (status: string) => void) => void;
         colorScheme?: "light" | "dark";
+        setHeaderColor?: (color: string) => void;
+        setBottomBarColor?: (color: string) => void;
+        onEvent?: (event: string, callback: () => void) => void;
+        offEvent?: (event: string, callback: () => void) => void;
+        SettingsButton?: {
+          show?: () => void;
+          hide?: () => void;
+          onClick?: (callback: () => void) => void;
+          offClick?: (callback: () => void) => void;
+        };
       };
     };
   }
 }
 
 type Tab = "catalog" | "favorites" | "mine" | "subscriptions" | "rules";
-type Theme = "light" | "dark";
+type ThemeMode = "auto" | "light" | "dark";
 type IconName =
   | "catalog"
   | "favorites"
@@ -344,15 +354,12 @@ export default function App(): JSX.Element {
   const [domainDraft, setDomainDraft] = useState("");
   const [domainsLoading, setDomainsLoading] = useState(false);
   const [domainsNotice, setDomainsNotice] = useState<string | null>(null);
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("chatlens.theme");
-    if (saved === "light" || saved === "dark") return saved;
-    const telegramScheme = window.Telegram?.WebApp?.colorScheme;
-    if (telegramScheme === "light" || telegramScheme === "dark") return telegramScheme;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem("chatlens.themeMode");
+    return saved === "light" || saved === "dark" || saved === "auto" ? saved : "auto";
   });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [showDev, setShowDev] = useState(() => !boardId);
 
   useEffect(() => {
     localStorage.setItem("chatlens.board", boardId);
@@ -364,9 +371,49 @@ export default function App(): JSX.Element {
     localStorage.setItem("chatlens.admin", admin ? "1" : "0");
   }, [admin]);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("chatlens.theme", theme);
-  }, [theme]);
+    const webApp = window.Telegram?.WebApp;
+    const apply = (): void => {
+      const telegramScheme = webApp?.colorScheme;
+      const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      const resolved =
+        themeMode === "auto"
+          ? (telegramScheme ?? (systemDark ? "dark" : "light"))
+          : themeMode;
+      document.documentElement.dataset.theme = resolved;
+      webApp?.setHeaderColor?.(resolved === "dark" ? "#111820" : "#f2f3f7");
+      webApp?.setBottomBarColor?.(resolved === "dark" ? "#1d2733" : "#ffffff");
+    };
+    apply();
+    localStorage.setItem("chatlens.themeMode", themeMode);
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    media?.addEventListener?.("change", apply);
+    webApp?.onEvent?.("themeChanged", apply);
+    return () => {
+      media?.removeEventListener?.("change", apply);
+      webApp?.offEvent?.("themeChanged", apply);
+    };
+  }, [themeMode]);
+
+  useEffect(() => {
+    const settingsButton = window.Telegram?.WebApp?.SettingsButton;
+    if (!settingsButton) return;
+    const openSettings = (): void => setSettingsOpen((open) => !open);
+    settingsButton.show?.();
+    settingsButton.onClick?.(openSettings);
+    return () => {
+      settingsButton.offClick?.(openSettings);
+      settingsButton.hide?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen]);
 
   useEffect(() => {
     window.Telegram?.WebApp?.ready?.();
@@ -609,6 +656,7 @@ export default function App(): JSX.Element {
     if (next) url.searchParams.set("board", next);
     else url.searchParams.delete("board");
     window.history.replaceState(null, "", url);
+    setSettingsOpen(false);
   }
 
   async function moderate(item: Listing, action: "hide" | "approve"): Promise<void> {
@@ -674,125 +722,24 @@ export default function App(): JSX.Element {
   const templateLabel = template === "product_v1" ? "Товары" : "Вакансии";
   const pageTitle =
     tab === "catalog"
-      ? "Объявления"
+      ? templateLabel
       : tab === "favorites"
         ? "Избранное"
-        : tab === "mine"
-          ? "Мои объявления"
-          : tab === "subscriptions"
-            ? "Подписки"
-            : "Правила";
-  const pageHint =
-    tab === "catalog"
-      ? "Ссылки из вашего сообщества"
-      : tab === "favorites"
-        ? "Сохранённые карточки"
-        : "Ваши публикации";
+        : "Мои";
   const activeFilterCount =
     Object.values(filters).filter((value) => value.trim() !== "").length + (q.trim() ? 1 : 0);
+  const debug = query.get("debug") === "1";
 
   return (
     <main className="app">
-      <header className="topbar">
-        <div className="topbar__brand">
-          <span className="brandmark" aria-hidden="true">
-            <Icon name="briefcase" />
-          </span>
-          <div className="topbar__title">
-            <h1>ChatLens</h1>
-            <p>{board ? board.name : "Мини-приложение"}</p>
-          </div>
-        </div>
-        <button
-          className="iconButton"
-          type="button"
-          aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
-          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-        >
-          <Icon name={theme === "dark" ? "sun" : "moon"} />
-        </button>
-      </header>
+      <h1 className="sr-only">ChatLens</h1>
 
       <div className="app__main">
-        <details
-          className="devPanel"
-          open={showDev}
-          onToggle={(event) => setShowDev(event.currentTarget.open)}
-        >
-          <summary>
-            <Icon name="settings" />
-            <span>Подключение</span>
-          </summary>
-          <div className="devPanel__body">
-            <label className="field">
-              <span>Доска</span>
-              <input
-                aria-label="Board id"
-                placeholder="board id"
-                value={boardDraft}
-                onChange={(event) => setBoardDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") openBoard();
-                }}
-              />
-            </label>
-            <button className="primary" type="button" onClick={openBoard}>
-              Открыть
-            </button>
-            <label className="field">
-              <span>Пользователь</span>
-              <input
-                aria-label="Telegram user id"
-                placeholder="user id"
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-              />
-            </label>
-            <label className="toggleRow">
-              <input
-                type="checkbox"
-                checked={admin}
-                onChange={(event) => setAdmin(event.target.checked)}
-              />
-              <span>Администратор</span>
-            </label>
-          </div>
-        </details>
-
-        {board ? (
-          <section className="boardCard" aria-label="Текущая доска">
-            <span className="boardCard__icon" aria-hidden="true">
-              <Icon name="briefcase" />
-            </span>
-            <span className="boardCard__body">
-              <b>{board.name}</b>
-              <small>
-                {templateLabel} · {board.allowed_domains.length} доменов
-              </small>
-            </span>
-            <span className="boardCard__meta">
-              {board.access === "members" ? "Участники" : "Публичная"}
-            </span>
-          </section>
-        ) : null}
-
         {tab !== "subscriptions" && tab !== "rules" ? (
-          <div className="pageHead">
-            <div>
-              <h2>{pageTitle}</h2>
-              <p className="hint">{pageHint}</p>
-            </div>
-            {tab === "catalog" && board ? (
-              <span className="livePill">
-                <span className="livePill__dot" aria-hidden="true" />
-                В эфире
-              </span>
-            ) : null}
-          </div>
+          <h2 className="pageTitle">{pageTitle}</h2>
         ) : null}
 
-        {admin && billing ? (
+        {tab === "mine" && admin && billing ? (
           <section className="panel billing">
             <div className="panel__head">
               <div>
@@ -835,7 +782,7 @@ export default function App(): JSX.Element {
           </section>
         ) : null}
 
-        {admin && board ? (
+        {tab === "rules" && admin && board ? (
           <section className="panel settings">
             <div className="panel__head">
               <div>
@@ -881,7 +828,10 @@ export default function App(): JSX.Element {
             <div className="searchRow">
               <input
                 className="searchInput"
-                aria-label="Search"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                aria-label="Поиск"
                 placeholder="Должность, компания, город"
                 value={q}
                 onChange={(event) => setQ(event.target.value)}
@@ -1021,7 +971,7 @@ export default function App(): JSX.Element {
         {tab === "rules" && board ? <Rules board={board} /> : null}
 
         {error ? <p className="notice notice--error">{error}</p> : null}
-        {!boardId ? <p className="notice">Укажи id доски и нажми «Открыть».</p> : null}
+        {!boardId ? <p className="notice">Открой Mini App из Telegram или добавь ?board=&lt;id&gt;.</p> : null}
         {loading ? <p className="notice">Загрузка…</p> : null}
 
         {tab !== "subscriptions" && tab !== "rules" ? (
@@ -1081,6 +1031,97 @@ export default function App(): JSX.Element {
           );
         })}
       </nav>
+
+      {settingsOpen ? (
+        <div
+          className="sheetBackdrop"
+          role="presentation"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <section
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settingsTitle"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sheet__head">
+              <h2 id="settingsTitle">Настройки</h2>
+              <button
+                className="iconButton"
+                type="button"
+                aria-label="Закрыть настройки"
+                onClick={() => setSettingsOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="settingsGroup">
+              <h3>Тема</h3>
+              <p className="hint">
+                «Как в Telegram» подстраивается под тему приложения автоматически.
+              </p>
+              <div className="segmented" role="group" aria-label="Тема оформления">
+                {(
+                  [
+                    ["auto", "Как в Telegram"],
+                    ["light", "Светлая"],
+                    ["dark", "Тёмная"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={themeMode === value ? "segmented__item is-active" : "segmented__item"}
+                    aria-pressed={themeMode === value}
+                    onClick={() => setThemeMode(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {debug ? (
+              <div className="settingsGroup">
+                <h3>Отладка</h3>
+                <p className="hint">
+                  Служебные поля для локальной проверки доски и администратора. В обычном
+                  режиме скрыты.
+                </p>
+                <label className="field">
+                  <span>Доска</span>
+                  <input
+                    aria-label="Board id"
+                    placeholder="board id"
+                    value={boardDraft}
+                    onChange={(event) => setBoardDraft(event.target.value)}
+                  />
+                </label>
+                <button className="primary" type="button" onClick={openBoard}>
+                  Открыть доску
+                </button>
+                <label className="field">
+                  <span>Пользователь</span>
+                  <input
+                    aria-label="Telegram user id"
+                    placeholder="user id"
+                    value={userId}
+                    onChange={(event) => setUserId(event.target.value)}
+                  />
+                </label>
+                <label className="toggleRow">
+                  <input
+                    type="checkbox"
+                    checked={admin}
+                    onChange={(event) => setAdmin(event.target.checked)}
+                  />
+                  <span>Администратор</span>
+                </label>
+              </div>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }

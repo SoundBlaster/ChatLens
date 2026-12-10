@@ -1,6 +1,6 @@
 # STATUS
 
-Date: 2026-12-09
+Date: 2026-12-10
 Mode: local default fake webhook + fake membership headers; production real Telegram (webhook + `getChatMember`)
 Runtime: Node 22.23.5, strict TypeScript, Fastify 5.6.2
 Storage: PostgreSQL (`pg`) when `DATABASE_URL` is set; SQLite (`node:sqlite`) fallback for zero-dependency local runs and tests
@@ -23,7 +23,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `CL-SPEC-0011` acceptance evidence | shape + semantic validation clean; 4/4 criteria; `CL-SPEC-0011.scenarios.json` regenerated |
 | rules page screenshots | `/tmp/chatlens-shots-rules` at 234/312/375/768; «Правила» shows board values (example.com, 30 days, 5 cards), no horizontal overflow or clipped text |
 | allowlist panel screenshots | `/tmp/chatlens-shots-domains` at 234/312/375/768; admin textarea, save button and count badge remain usable with no horizontal overflow |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **6 passed**: both templates, unknown fields, cross-board isolation, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| `CL-SPEC-0012..0014` design-spec update | status `specified`, maturity 0.6; canonical YAML lint clean; scenario sidecars regenerated and SHA-256 matched (4/5/5 scenarios) |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **7 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -51,7 +52,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: 155 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 6 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 7 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -150,22 +151,21 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
   hostnames; subdomains continue to match by suffix. Saving updates the Rules
   tab immediately. API tests cover 200, 403, 409 and 422; browser e2e covers save
   and refresh; screenshots checked at 234/312/375/768.
-- `CL-SPEC-0012..0014 Design system specs`: derived from the visual language in
-  `ChatBoardsDesign/index.html` without changing product behavior. They cover
-  foundations (tokens, type, shape, icons, motion), components (header, nav,
-  board selector, search, chips, cards, panels, toast, states) and the
-  responsive/accessibility contract (234/312/375/768, nav anchoring, dark theme
-  coverage, contrast, focus, touch targets). Status is `outlined`; no UI
-  implementation or runtime code changed. Prototype measurements recorded the
-  current gaps: 1px overflow at 234px, wrapped amount, short-page nav anchoring,
-  2.92/3.24:1 light muted text and light-only colors outside the dark app column.
-  YAML parses, sidecar hashes match and graph-health observation is clean for all
-  three specs; app tests were not rerun because no app code changed.
+- `CL-SPEC-0012..0014 Design system specs`: updated from `outlined` to
+  `specified` (maturity 0.6) and reconciled with the feedback pass. They now
+  cover semantic tokens and Telegram-driven theme resolution, the bottom-only
+  in-app chrome with native Telegram Settings, the search/filter/card component
+  contract, tab-local administrator controls and the responsive/accessibility
+  contract (234/312/375/768, safe-area nav, full-viewport themes, 16px inputs,
+  contrast, focus, touch targets, reduced motion). Evidence points at the current
+  `web/src/App.tsx`, `web/src/styles.css` and Playwright checks. YAML is
+  canonical, `inspect_yaml` reports no issues and the regenerated scenario
+  sidecars match the node SHA-256 hashes.
 - Mini App redesign: `web/src/App.tsx` and `web/src/styles.css` now use the
   prototype's visual language: light/dark semantic tokens, 440px Telegram column,
-  sticky bottom navigation, board card, compact search + filter panel, redesigned
-  listing cards, panels, rules and empty/error/loading states. Existing tabs,
-  admin billing/allowlist, subscriptions and API behavior are unchanged.
+  sticky bottom navigation, compact search + filter panel, redesigned listing
+  cards, panels, rules and empty/error/loading states. Existing tabs, admin
+  billing/allowlist, subscriptions and API behavior are unchanged.
 - Visual verification used Playwright Chromium because Docker screenshots could
   not run (the local user is not in the `docker` group). Checked 234/312/375/768:
   `scrollWidth` equals viewport width at every size, amount text stays on one
@@ -173,10 +173,27 @@ live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
   theme was checked at 312 in the viewport. Screenshots:
   `/tmp/chatlens-redesign-shots`. Tests: `npm run typecheck`, `npm test`
   (**155 passed / 11 skipped**), `npm run build:web`, `npx playwright test`
-  (**6 passed**).
+  (**7 passed**).
+- Design feedback pass (2026-12-10): removed the custom header and visible theme
+  toggle; native Telegram `SettingsButton` now opens an in-app settings sheet for
+  auto/light/dark theme, and the app follows `themeChanged`. The old
+  «Подключение» debug block is gone from normal screens and appears only with
+  `?debug=1`; the board card and «Ссылки из вашего сообщества» subtitle are
+  removed; catalog title is template-driven («Вакансии»/«Товары»); inputs are
+  16px to avoid iOS zoom; search uses `type=search`, `inputMode=search` and
+  `enterKeyHint=search`; search/filters have a 10px gap; bottom nav and settings
+  sheet use Telegram content safe-area insets; billing is only on «Мои», the
+  link allowlist only on «Правила». Screenshots at 234/312/375/768:
+  `/tmp/chatlens-fix-shots`; no horizontal overflow, filter gap 10px, search
+  font 16px, dark theme resolved at 312, and the `?debug=1` settings sheet with
+  debug fields was checked at 234. `npm run typecheck`, `npm test`
+  (155 passed / 11 skipped), `npm run build:web`, `npx playwright test`
+  (7 passed). `CL-SPEC-0012..0014` were then updated to `specified`, and their
+  scenario sidecars were regenerated after canonical YAML formatting.
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
-  isolation, opt-in subscription save/reload/delete and overflow at 234/312/375/768.
+  isolation, clean catalog without old header/debug/admin panels, opt-in
+  subscription save/reload/delete and overflow at 234/312/375/768 (7 tests).
 - Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
   `sendMessage`, `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
   `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);

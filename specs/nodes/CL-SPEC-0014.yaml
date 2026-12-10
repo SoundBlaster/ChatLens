@@ -1,10 +1,10 @@
 id: CL-SPEC-0014
-title: 'ChatLens — Design System Responsive and Accessibility Contract'
+title: ChatLens — Design System Responsive and Accessibility Contract
 kind: spec
 created_at: '2026-12-10T00:30:00Z'
-updated_at: '2026-12-10T00:30:00Z'
-status: outlined
-maturity: 0.3
+updated_at: '2026-12-10T04:57:23Z'
+status: specified
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -19,70 +19,82 @@ source_refs:
 - AGENTS.md
 - web/scripts/screenshots.sh
 - e2e/browser.e2e.ts
+- web/src/App.tsx
+- web/src/styles.css
 ontology_refs:
 - Board
 - Member
 - Administrator
 - Listing
 acceptance:
-- The Mini App renders without horizontal overflow at 234, 312, 375 and 768 pixels, and the 234px layout keeps amount text unbroken and controls usable.
-- The bottom navigation remains pinned to the viewport bottom on short and long pages, with content bottom padding that prevents the last card from being obscured.
-- Light and dark themes apply to the full viewport, including background outside the 440px column, and hardcoded component colors are replaced by semantic tokens.
-- Normal text and controls meet WCAG AA contrast in both themes, focus-visible rings are visible, icon-only controls have accessible names and touch targets are at least 44x44px.
-- Loading, empty, error and disabled states remain legible at 234px and in dark mode, and motion respects `prefers-reduced-motion`.
+- The Mini App renders without horizontal overflow at 234, 312, 375 and 768 pixels, and the 234px layout
+  keeps amount text unbroken and controls usable.
+- The bottom navigation remains pinned to the viewport bottom on short and long pages, uses the Telegram
+  content safe-area inset and does not obscure the last card.
+- The theme follows the Telegram color scheme by default, can be overridden to auto/light/dark from the
+  Settings sheet, applies to the full viewport and uses semantic tokens instead of light-only component
+  colors.
+- Search and filter inputs keep a 16px font and a search keyboard hint so iOS WebView does not zoom on
+  focus.
+- Normal text and controls meet WCAG AA contrast in both themes, focus-visible rings are visible, icon-only
+  controls have accessible names and touch targets are at least 44x44px.
+- Loading, empty, error and disabled states remain legible at 234px and in dark mode, and motion respects
+  `prefers-reduced-motion`.
 acceptance_evidence:
-- criterion: 'The Mini App renders without horizontal overflow at 234, 312, 375 and 768 pixels, and the 234px layout keeps amount text unbroken and controls usable.'
-  evidence: >-
-    Chromium measurements of ChatBoardsDesign/index.html at 234px report
-    `scrollWidth=235` against `clientWidth=234`; the salary block is 52px high,
-    which means it wrapped to two lines. At 312, 375 and 768 pixels the document
-    width matches the viewport. The prototype therefore fails the 234px target.
-- criterion: 'The bottom navigation remains pinned to the viewport bottom on short and long pages, with content bottom padding that prevents the last card from being obscured.'
-  evidence: >-
-    The prototype uses `nav{position:sticky;bottom:0}` after a `main` with
-    `min-height:75vh`; on the short Saved tab the nav sits above the viewport
-    bottom, and during scrolling it overlays content because `main` has no bottom
-    padding. A flex-column app shell with `main{flex:1}` is still required.
-- criterion: 'Light and dark themes apply to the full viewport, including background outside the 440px column, and hardcoded component colors are replaced by semantic tokens.'
-  evidence: >-
-    Dark mode is scoped to `#app.dark` while the outer `body` keeps
-    `background:#f2f3f7`; at 768px the area outside the 440px column stays light.
-    Avatar and board-icon backgrounds use fixed `#e5f1ff`, and toast uses fixed
-    `#243447`, so the theme is not fully tokenized.
-- criterion: 'Normal text and controls meet WCAG AA contrast in both themes, focus-visible rings are visible, icon-only controls have accessible names and touch targets are at least 44x44px.'
-  evidence: >-
-    Contrast calculation for the prototype reports 3.24:1 for `#85909f` on
-    white, 2.92:1 on `#f2f3f7`, and 4.13:1 for `#2481cc` on white, all below
-    4.5:1 for normal text. Icon-only controls have no `aria-label` and their
-    21px icons have no padding. Dark-theme muted text is 5.86:1 on surface and
-    passes; focus-visible is not defined in either theme.
-- criterion: 'Loading, empty, error and disabled states remain legible at 234px and in dark mode, and motion respects `prefers-reduced-motion`.'
-  evidence: >-
-    The prototype contains only a saved empty panel and a toast; loading, error
-    and disabled states are absent, and no reduced-motion media query is
-    declared. The state and motion contract is therefore specified but not yet
-    implemented.
+- criterion: The Mini App renders without horizontal overflow at 234, 312, 375 and 768 pixels, and the
+    234px layout keeps amount text unbroken and controls usable.
+  evidence: Playwright Chromium measured `scrollWidth === clientWidth` at 234, 312, 375 and 768 px on
+    the catalog, «Мои», «Правила» and the settings sheet. The filter-to-search gap is 10px at 234px and
+    the search input computes to 16px.
+- criterion: The bottom navigation remains pinned to the viewport bottom on short and long pages, uses
+    the Telegram content safe-area inset and does not obscure the last card.
+  evidence: '`.app` is a `100dvh` flex column, `.app__main` flexes and `.bottomNav` is sticky at the bottom.
+    Its padding adds `--tg-content-safe-area-inset-bottom` with an `env(safe-area-inset-bottom)` fallback.
+    Screenshots at 234 and 312 show the last card above the nav at scroll end.'
+- criterion: The theme follows the Telegram color scheme by default, can be overridden to auto/light/dark
+    from the Settings sheet, applies to the full viewport and uses semantic tokens instead of light-only
+    component colors.
+  evidence: '`App.tsx` applies `themeMode=auto` from `Telegram.WebApp.colorScheme`, listens to `themeChanged`
+    and can override the mode from the Settings sheet. It sets `document.documentElement.dataset.theme`;
+    `body` and `.app` both consume the root page/background tokens. Dark theme resolved to `dark` at 312px
+    in the Playwright check.'
+- criterion: Search and filter inputs keep a 16px font and a search keyboard hint so iOS WebView does
+    not zoom on focus.
+  evidence: The shared input/select/textarea rule is 16px. Search also sets `type="search"`, `inputMode="search"`
+    and `enterKeyHint="search"`; Chromium reports all four values on the rendered input.
+- criterion: Normal text and controls meet WCAG AA contrast in both themes, focus-visible rings are visible,
+    icon-only controls have accessible names and touch targets are at least 44x44px.
+  evidence: Computed token pairs measure 5.43:1 for muted text on white, 4.89:1 on the page background,
+    5.74:1 for accent on white and 5.86:1 for dark muted text on dark surface. The shared `:focus-visible`
+    ring is present, icon-only controls have `aria-label` values and primary/secondary/icon controls keep
+    at least a 44px height.
+- criterion: Loading, empty, error and disabled states remain legible at 234px and in dark mode, and motion
+    respects `prefers-reduced-motion`.
+  evidence: The app renders loading, empty, error and disabled states with the shared panel/notice styles.
+    A global `prefers-reduced-motion` rule reduces transition and animation durations to 0.01ms without
+    hiding content.
 specification:
-  objective: >-
-    Make the visual system safe at real Telegram Mini App widths and usable for
-    keyboard, touch and low-vision users without changing product behavior. The
-    contract is derived from the prototype but corrects its measured responsive,
-    contrast and state gaps.
+  objective: Make the visual system safe at real Telegram Mini App widths and usable for keyboard, touch
+    and low-vision users without changing product behavior. The contract is derived from the prototype
+    but corrects its measured responsive, contrast and state gaps.
   scope:
     in:
     - Responsive layout at 234, 312, 375 and 768 pixels.
-    - Bottom navigation anchoring and safe-area behavior.
-    - Light and dark theme coverage.
+    - Bottom navigation anchoring and Telegram safe-area behavior.
+    - Theme selection through the native Settings sheet and full-viewport tokens.
+    - 16px form controls and search keyboard hints.
     - Contrast, focus-visible, accessible names and touch targets.
     - Loading, empty, error, disabled and reduced-motion states.
   out:
-    - Product flows and navigation structure.
-    - Telegram auth, billing, ingestion or storage behavior.
-    - Browser support beyond the existing React/Vite Mini App target.
+  - Product flows and navigation structure.
+  - Telegram auth, billing, ingestion or storage behavior.
+  - Browser support beyond the existing React/Vite Mini App target.
+  - A custom in-app header or visible page-level theme toggle.
   behavior:
   - Layout is fluid up to 440px and centered on wider screens without changing the page background.
   - The navigation occupies the bottom safe area and never covers the last piece of content.
   - Theme changes affect the whole viewport, not only the Mini App column.
+  - Theme follows Telegram by default; the Settings sheet can override it without adding page chrome.
   - Focus is always visible for keyboard users; touch targets remain usable for motor-impaired users.
   - Reduced motion removes non-essential transitions but never hides information.
   constraints:
@@ -104,12 +116,12 @@ specification:
     - Given a short page and a long page
     - When the user scrolls to the end
     - Then the navigation is pinned to the viewport bottom
-    - And the last card is fully visible above it
+    - And the last card is fully visible above it and clear of the safe area
   - id: CL-DS-RESP-003
     scenario: Dark theme covers the viewport
     steps:
     - Given the Mini App is open at 768 pixels
-    - When the user enables dark theme
+    - When Telegram reports a dark color scheme or the user chooses dark
     - Then the background outside the app column is dark
     - And no component keeps a light-only color
   - id: CL-DS-RESP-004
@@ -119,7 +131,14 @@ specification:
     - When the user focuses or taps an icon-only control
     - Then focus is visible
     - And the control has an accessible name and a 44px touch target
+  - id: CL-DS-RESP-005
+    scenario: Search focus does not zoom iOS
+    steps:
+    - Given the Mini App is open on an iOS Telegram WebView
+    - When the user focuses the search or filter input
+    - Then the input keeps a 16px font
+    - And the keyboard exposes a search action
   open_questions:
-  - Whether dark mode follows the Telegram theme, the system preference or a local toggle is not decided.
-  - Whether 768px should keep the centered 440px column or introduce a wider desktop layout is not decided.
-  - Whether reduced motion should apply only to the toast or to all future transitions is not decided.
+  - Whether the app should expose a server-derived administrator flag instead of local debug state is
+    not decided.
+  - Whether a future desktop layout should widen beyond the 440px column is not decided.
