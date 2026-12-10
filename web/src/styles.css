@@ -713,6 +713,22 @@ code {
   letter-spacing: -0.3px;
 }
 
+.sheet__close {
+  flex: 0 0 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.sheet__close:hover {
+  border-color: var(--accent);
+  background: var(--icon-bg);
+  color: var(--accent);
+}
+
 .settingsGroup {
   display: flex;
   flex-direction: column;

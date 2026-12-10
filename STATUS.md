@@ -215,7 +215,8 @@ and was deployed on 2026-12-10.
 - Settings sheet iPhone-rounding pass (2026-12-10): on phones the sheet is now a
   flush bottom sheet with `24px 24px 0 0` corners, no bottom border, and
   physical/content safe-area padding; from 600px it floats with equal 20px
-  corners. At 390x844 with a simulated 34px bottom inset the sheet reached the
+  corners. The close control is a 44px circle with a visible border and an
+  accessible name. At 390x844 with a simulated 34px bottom inset the sheet reached the
   viewport bottom with 50px bottom padding and zero overflow; 312 and 768 were
   also checked (`/tmp/chatlens-fix-shots/sheet-390.png`, `sheet-312.png`,
   `sheet-768.png`). Typecheck, tests (155 passed / 11 skipped), build and 8 e2e

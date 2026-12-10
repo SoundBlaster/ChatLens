@@ -1111,7 +1111,7 @@ export default function App(): JSX.Element {
             <div className="sheet__head">
               <h2 id="settingsTitle">Настройки</h2>
               <button
-                className="iconButton"
+                className="iconButton sheet__close"
                 type="button"
                 aria-label="Закрыть настройки"
                 onClick={() => setSettingsOpen(false)}
