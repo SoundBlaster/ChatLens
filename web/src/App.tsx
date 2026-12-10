@@ -1116,7 +1116,19 @@ export default function App(): JSX.Element {
                 aria-label="Закрыть настройки"
                 onClick={() => setSettingsOpen(false)}
               >
-                ×
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
               </button>
             </div>
             <div className="settingsGroup">

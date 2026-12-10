@@ -719,8 +719,10 @@ code {
   border-radius: 50%;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 20px;
-  line-height: 1;
+}
+
+.sheet__close svg {
+  display: block;
 }
 
 .sheet__close:hover {

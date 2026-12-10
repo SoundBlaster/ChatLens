@@ -79,8 +79,8 @@ acceptance_evidence:
     `App.tsx` opens `.sheet` from `SettingsButton.onClick`; the sheet offers «Как в Telegram», «Светлая»
     and «Тёмная». On phones `.sheet` uses `24px 24px 0 0` corners, a flush bottom and physical/content
     safe-area padding; from 600px it floats with 20px corners. The close control is a 44px circle with
-    an accessible name. The old «Подключение» block is removed from normal screens and its debug fields
-    are shown only with `?debug=1`.'
+    an optically centered SVG cross and an accessible name. The old «Подключение» block is removed from
+    normal screens and its debug fields are shown only with `?debug=1`.'
 - criterion: Administrator billing and link-allowlist controls appear only on their owning tabs and never
     on the catalog, favorites or subscriptions.
   evidence: Billing renders only when `tab === "mine"`; the allowlist settings panel renders only when
