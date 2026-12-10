@@ -1,5 +1,5 @@
 id: CL-SPEC-0006
-title: 'ChatLens — Catalog, Listing and Visibility'
+title: ChatLens — Catalog, Listing and Visibility
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
 updated_at: '2026-12-09T16:00:00Z'
@@ -27,7 +27,8 @@ ontology_refs:
 - Administrator
 - Author
 acceptance:
-- Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible active Publication.
+- Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible
+  active Publication.
 - Expired Listings, and Listings whose SourceStatus is unavailable, are excluded from the catalog.
 - Unknown Entity fields render as null or blank, never as 0 or false.
 - Both product_v1 and vacancy_v1 render correctly in browser tests.
@@ -35,45 +36,49 @@ acceptance:
 - Manual hide affects the selected Publication only and is not cleared by a rebuild or TTL recalculation.
 - Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.
 acceptance_evidence:
-- criterion: 'Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest visible active Publication.'
-  evidence: >-
-    tests/storage.test.ts `collapses duplicate URLs into one catalog listing`
-    returns one listing whose messageId is the newest occurrence.
-- criterion: 'Expired Listings, and Listings whose SourceStatus is unavailable, are excluded from the catalog.'
-  evidence: >-
-    tests/domain.lifecycle.test.ts `hides unavailable and expired records from the
-    catalog` covers active+available versus unavailable and expired via
-    isCatalogVisible; the catalog SQL also filters source_status <> 'unavailable'
-    and expires_at > now.
-- criterion: 'Unknown Entity fields render as null or blank, never as 0 or false.'
-  evidence: >-
-    tests/domain.templates.test.ts verifies unknown product and vacancy fields are
-    null and wrong-typed values are null, never 0 or false; e2e/browser.e2e.ts
-    renders both templates without leaking unknown entity keys.
-- criterion: 'No cross-Board data appears in any listing, filter or favorite response.'
-  evidence: >-
-    tests/storage.test.ts `keeps tenant data isolated` and `keeps favorites within
-    one board` show board-scoped listings and favorites; e2e/browser.e2e.ts opens
-    two boards and asserts each catalog does not render the other board's listing.
-- criterion: 'Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.'
-  evidence: >-
-    tests/storage.test.ts and tests/storage.pg.test.ts `applies typed product
-    filters` filter by category, currency and price range; tests/api.test.ts
-    `rejects invalid and template-incompatible filters` returns 422 for bad values
-    and filters not allowed by the template.
+- criterion: Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest
+    visible active Publication.
+  evidence: tests/storage.test.ts `collapses duplicate URLs into one catalog listing` returns one listing
+    whose messageId is the newest occurrence.
+- criterion: Expired Listings, and Listings whose SourceStatus is unavailable, are excluded from the catalog.
+  evidence: tests/domain.lifecycle.test.ts `hides unavailable and expired records from the catalog` covers
+    active+available versus unavailable and expired via isCatalogVisible; the catalog SQL also filters
+    source_status <> 'unavailable' and expires_at > now.
+- criterion: Unknown Entity fields render as null or blank, never as 0 or false.
+  evidence: tests/domain.templates.test.ts verifies unknown product and vacancy fields are null and wrong-typed
+    values are null, never 0 or false; e2e/browser.e2e.ts renders both templates without leaking unknown
+    entity keys.
+- criterion: Both product_v1 and vacancy_v1 render correctly in browser tests.
+  evidence: e2e/browser.e2e.ts `renders both templates, ignores unknown fields and isolates boards` opens
+    a vacancy Board and a product Board and asserts each template's card, amount and fields render; tests/domain.templates.test.ts
+    covers both templates' unknown-value normalization.
+- criterion: No cross-Board data appears in any listing, filter or favorite response.
+  evidence: tests/storage.test.ts `keeps tenant data isolated` and `keeps favorites within one board`
+    show board-scoped listings and favorites; e2e/browser.e2e.ts opens two boards and asserts each catalog
+    does not render the other board's listing.
+- criterion: Manual hide affects the selected Publication only and is not cleared by a rebuild or TTL
+    recalculation.
+  evidence: tests/storage.test.ts `preserves a manual hide across edit reconciliation and duplicate ingestion`
+    sets one Publication to hidden, reconciles its edit and repeats the occurrence, then confirms it stays
+    hidden and absent from the catalog; tests/api.test.ts `lets an administrator hide a listing` verifies
+    the API path. Catalog TTL filtering is read-only and does not rewrite publication visibility.
+- criterion: Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.
+  evidence: tests/storage.test.ts and tests/storage.pg.test.ts `applies typed product filters` filter
+    by category, currency and price range; tests/api.test.ts `rejects invalid and template-incompatible
+    filters` returns 422 for bad values and filters not allowed by the template.
 specification:
-  objective: >-
-    Present Publications as a Board-scoped catalog of Listings with correct
-    visibility, filtering, moderation and personal collections, without leaking
-    identity or mixing Boards.
+  objective: Present Publications as a Board-scoped catalog of Listings with correct visibility, filtering,
+    moderation and personal collections, without leaking identity or mixing Boards.
   scope:
     in:
-    - Listings for the product and vacancy Templates with cards, categories, search, typed filters, date sort and source link.
+    - Listings for the product and vacancy Templates with cards, categories, search, typed filters, date
+      sort and source link.
     - Stable keyset pagination by source_date and id, with limit at most 100.
     - Typed filter validation against the Template.
     - Canonical-URL deduplication within a Board that selects the newest visible active occurrence.
     - Visibility rule: only active, not expired and SourceStatus not unavailable Listings appear.
-    - Favorites, mine, and administrator controls for hide, approve and block; an Author can hide their own Listing.
+    - Favorites, mine, and administrator controls for hide, approve and block; an Author can hide their
+      own Listing.
     - Anonymity by default; no Telegram ID, name or message link in catalog output.
     out:
     - Ingestion, enrichment fetching, billing and notification delivery.

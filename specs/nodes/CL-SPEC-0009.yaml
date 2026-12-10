@@ -1,5 +1,5 @@
 id: CL-SPEC-0009
-title: 'ChatLens — Portability and Operations'
+title: ChatLens — Portability and Operations
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
 updated_at: '2026-12-08T00:00:00Z'
@@ -28,22 +28,17 @@ acceptance:
 - A self-hosted deployment starts after token, HTTPS and secret configuration.
 - A real Telegram smoke test stays pending until operator credentials and approval exist.
 acceptance_evidence:
-- criterion: 'Export/import is versioned and excludes sessions, secrets and payment data.'
-  evidence: >-
-    tests/api.test.ts `exports a versioned bundle without secrets` asserts
-    bundle_schema_version 1 and that the board secret never appears in the
-    response; `imports an exported bundle idempotently into another board`
-    accepts that bundle via POST /v1/boards/:id/import-bundle. Session and
-    payment data are not part of the bundle shape.
-- criterion: 'A repeated import does not duplicate identical records.'
-  evidence: >-
-    tests/api.test.ts `imports an exported bundle idempotently into another
-    board` imports the same bundle twice: the second call reports imported 0 and
-    skipped 1.
+- criterion: Export/import is versioned and excludes sessions, secrets and payment data.
+  evidence: tests/api.test.ts `exports a versioned bundle without secrets` asserts bundle_schema_version
+    1 and that the board secret never appears in the response; `imports an exported bundle idempotently
+    into another board` accepts that bundle via POST /v1/boards/:id/import-bundle. Session and payment
+    data are not part of the bundle shape.
+- criterion: A repeated import does not duplicate identical records.
+  evidence: 'tests/api.test.ts `imports an exported bundle idempotently into another board` imports the
+    same bundle twice: the second call reports imported 0 and skipped 1.'
 specification:
-  objective: >-
-    Provide a portable, versioned snapshot of Board settings and records,
-    operational backups and deployment guidance, and prove the MVP flow end to end.
+  objective: Provide a portable, versioned snapshot of Board settings and records, operational backups
+    and deployment guidance, and prove the MVP flow end to end.
   scope:
     in:
     - Versioned ExportBundle of BoardConfig and records.

@@ -1,5 +1,5 @@
 id: CL-SPEC-0005
-title: 'ChatLens — History Backfill and Import'
+title: ChatLens — History Backfill and Import
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
 updated_at: '2026-12-08T00:00:00Z'
@@ -27,32 +27,23 @@ acceptance:
 - Legacy entries that are already expired do not consume quota and produce no Notification.
 - An unknown Author is not attributed to a fabricated user and is quarantined when quota applies.
 acceptance_evidence:
-- criterion: 'A supported export fixture imports with accurate counters.'
-  evidence: >-
-    tests/api.test.ts `imports idempotently and skips expired history` asserts
-    counters read=2, published=1, expired=1 for a record fixture. The fixture is
-    the API record form, not a Telegram Desktop JSON export; a desktop parser is
-    still pending (STATUS).
-- criterion: 'A repeated import is idempotent.'
-  evidence: >-
-    tests/api.test.ts `imports idempotently and skips expired history` shows the
-    second import publishes 0 and reports duplicates.
-- criterion: 'An unknown Author is not attributed to a fabricated user and is quarantined when quota applies.'
-  evidence: >-
-    tests/ingestion.process.test.ts `quarantines unknown authors as pending`
-    shows a missing from-user yields a null author_key and pending visibility, so
-    no fabricated user is stored.
-- criterion: 'Malformed and partial exports are reported without corrupting the Board.'
-  evidence: >-
-    tests/api.test.ts `reports malformed import records without publishing them`
-    sends a non-numeric messageId and an invalid date and asserts read=2,
-    published=0, errors=2. This covers malformed records; a separate
-    partial-export fixture is not implemented yet.
+- criterion: A supported export fixture imports with accurate counters.
+  evidence: tests/api.test.ts `imports idempotently and skips expired history` asserts counters read=2,
+    published=1, expired=1 for a record fixture. The fixture is the API record form, not a Telegram Desktop
+    JSON export; a desktop parser is still pending (STATUS).
+- criterion: A repeated import is idempotent.
+  evidence: tests/api.test.ts `imports idempotently and skips expired history` shows the second import
+    publishes 0 and reports duplicates.
+- criterion: An unknown Author is not attributed to a fabricated user and is quarantined when quota applies.
+  evidence: tests/ingestion.process.test.ts `quarantines unknown authors as pending` shows a missing from-user
+    yields a null author_key and pending visibility, so no fabricated user is stored.
+- criterion: Malformed and partial exports are reported without corrupting the Board.
+  evidence: tests/api.test.ts `reports malformed import records without publishing them` sends a non-numeric
+    messageId and an invalid date and asserts read=2, published=0, errors=2. This covers malformed records;
+    a separate partial-export fixture is not implemented yet.
 specification:
-  objective: >-
-    Import existing history from a Telegram Desktop JSON export through a
-    browser-side parser and an idempotent batch API, using the same Publication
-    pipeline as live ingestion.
+  objective: Import existing history from a Telegram Desktop JSON export through a browser-side parser
+    and an idempotent batch API, using the same Publication pipeline as live ingestion.
   scope:
     in:
     - Local parser that reports the period, message count and count of valid links before upload.
@@ -68,7 +59,8 @@ specification:
   - Import is administrator-supplied and is not an independently authenticated reading of Telegram history.
   - History import never emits a Notification, even for newly visible records.
   constraints:
-  - Do not promise history completeness; the Bot API cannot read arbitrary history and public exports can be limited.
+  - Do not promise history completeness; the Bot API cannot read arbitrary history and public exports
+    can be limited.
   - Treat malformed and partial exports as reported errors, not silent success.
   bdd_scenarios:
   - id: CL-BACK-001

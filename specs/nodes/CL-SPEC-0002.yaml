@@ -1,5 +1,5 @@
 id: CL-SPEC-0002
-title: 'ChatLens — Board and Configuration'
+title: ChatLens — Board and Configuration
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
 updated_at: '2026-12-09T16:00:00Z'
@@ -27,53 +27,44 @@ acceptance:
 - A revoked administrator and an operation aimed at the wrong topic are denied.
 - A second Board for the same chat/topic is rejected with a conflict.
 acceptance_evidence:
-- criterion: 'An ordinary member cannot create a Board for the Community.'
-  evidence: >-
-    tests/api.test.ts `requires an administrator to create a board` rejects
-    creation without `x-fake-admin: 1` with 403 (vitest). This is the local fake
-    admin gate only; real getChatMember verification is pending (BLOCKERS B2).
-- criterion: 'Forged and stale initData are rejected during Board creation.'
-  evidence: >-
-    tests/domain.auth.test.ts rejects forged HMAC and stale auth_date;
-    tests/api.test.ts `verifies initData and rejects forged input` returns 401 at
-    the auth endpoint. Membership verification for Board creation is also checked
-    through the session/membership tests.
-- criterion: 'A configuration change produces a new immutable BoardConfig version.'
-  evidence: >-
-    tests/api.test.ts `versions configuration changes and rejects stale versions`
-    PATCHes with expectedVersion 1, gets version 2, and a second PATCH with
-    expectedVersion 1 is rejected with 409; the previous config row stays in
-    board_configs.
-- criterion: 'Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.'
-  evidence: >-
-    tests/domain.config.test.ts rejects unknown fields, an invalid domain,
-    ttl_seconds 0 and max_active_per_author 0; tests/api.test.ts
-    `rejects invalid configuration` returns 422 for an unknown field.
-- criterion: 'A revoked administrator and an operation aimed at the wrong topic are denied.'
-  evidence: >-
-    tests/api.session.test.ts `creates a board for verified admins and denies
-    plain members` denies creation after the administrator becomes a plain member
-    and after membership returns null. tests/ingestion.process.test.ts `routes
-    only messages from the configured topic` ignores a message from another topic
-    and accepts only the configured topic.
-- criterion: 'A second Board for the same chat/topic is rejected with a conflict.'
-  evidence: >-
-    tests/api.test.ts `rejects a second board for the same chat/topic` returns 409;
-    tests/storage.pg.test.ts `rejects a second board for the same chat/topic`
-    expects BoardExistsError on PostgreSQL.
+- criterion: An ordinary member cannot create a Board for the Community.
+  evidence: 'tests/api.test.ts `requires an administrator to create a board` rejects creation without
+    `x-fake-admin: 1` with 403 (vitest). This is the local fake admin gate only; real getChatMember verification
+    is pending (BLOCKERS B2).'
+- criterion: Forged and stale initData are rejected during Board creation.
+  evidence: tests/domain.auth.test.ts rejects forged HMAC and stale auth_date; tests/api.test.ts `verifies
+    initData and rejects forged input` returns 401 at the auth endpoint. Membership verification for Board
+    creation is also checked through the session/membership tests.
+- criterion: A configuration change produces a new immutable BoardConfig version.
+  evidence: tests/api.test.ts `versions configuration changes and rejects stale versions` PATCHes with
+    expectedVersion 1, gets version 2, and a second PATCH with expectedVersion 1 is rejected with 409;
+    the previous config row stays in board_configs.
+- criterion: Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and
+    quota < 1.
+  evidence: tests/domain.config.test.ts rejects unknown fields, an invalid domain, ttl_seconds 0 and max_active_per_author
+    0; tests/api.test.ts `rejects invalid configuration` returns 422 for an unknown field.
+- criterion: A revoked administrator and an operation aimed at the wrong topic are denied.
+  evidence: tests/api.session.test.ts `creates a board for verified admins and denies plain members` denies
+    creation after the administrator becomes a plain member and after membership returns null. tests/ingestion.process.test.ts
+    `routes only messages from the configured topic` ignores a message from another topic and accepts
+    only the configured topic.
+- criterion: A second Board for the same chat/topic is rejected with a conflict.
+  evidence: tests/api.test.ts `rejects a second board for the same chat/topic` returns 409; tests/storage.pg.test.ts
+    `rejects a second board for the same chat/topic` expects BoardExistsError on PostgreSQL.
 specification:
-  objective: >-
-    Define how a Community becomes a Board through a verified Administrator and a
-    strictly validated, versioned configuration, without turning the Board into a
-    copy of the chat.
+  objective: Define how a Community becomes a Board through a verified Administrator and a strictly validated,
+    versioned configuration, without turning the Board into a copy of the chat.
   scope:
     in:
     - Board creation by a verified Telegram administrator, rejecting ordinary members.
-    - Configuration fields name, template, chat_id, optional topic_id, allowed domains, TTL, quota, access mode, moderation and anonymity.
+    - Configuration fields name, template, chat_id, optional topic_id, allowed domains, TTL, quota, access
+      mode, moderation and anonymity.
     - Immutable BoardConfig versions; each change creates a new version.
     - Strict schema validation that rejects unknown fields and invalid values.
-    - Rule changes apply to future ingestion; an explicit rebuild recalculates TTL and filters for existing records while preserving manual hides.
-    - A quota reduction does not immediately rewrite existing records; the next live insert evicts oldest active/pending records until the Board is under the limit.
+    - Rule changes apply to future ingestion; an explicit rebuild recalculates TTL and filters for existing
+      records while preserving manual hides.
+    - A quota reduction does not immediately rewrite existing records; the next live insert evicts oldest
+      active/pending records until the Board is under the limit.
     out:
     - Message ingestion, catalog rendering, billing and notification delivery.
   behavior:
@@ -83,7 +74,8 @@ specification:
   - Rule and quota changes affect future occurrences; existing records are not silently rewritten.
   constraints:
   - Board secret seeds author_key derivation and is never exposed.
-  - The ordinary-member case is checked server-side against Community membership, never against client-provided role data.
+  - The ordinary-member case is checked server-side against Community membership, never against client-provided
+    role data.
   bdd_scenarios:
   - id: CL-BOARD-001
     scenario: Ordinary member cannot create a Board
@@ -106,5 +98,6 @@ specification:
     - Then the request is rejected with a validation error
     - And no new version is created
   open_questions:
-  - Whether a Community may have more than one Board per chat/topic is not fixed by the ADR; uniqueness needs a decision.
+  - Whether a Community may have more than one Board per chat/topic is not fixed by the ADR; uniqueness
+    needs a decision.
   - Default values for TTL, quota, access mode and moderation are not specified in the source documents.

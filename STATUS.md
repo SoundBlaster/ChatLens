@@ -31,6 +31,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | prod settings-sheet deploy (2026-12-10) | commit `6367ea2`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CYpb4gxb.css` + `index-BlkIlc4y.js`; public URL 200 |
 | prod circular close deploy (2026-12-10) | commit `82a36e5`; 44px circular sheet close; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-Ce3-SAaL.css` + `index-DiRxA-3w.js`; public URL 200 |
 | prod centered close-icon deploy (2026-12-10) | commit `b3f6371`; SVG cross centered at `0/0` offset; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-CQ9asBsC.css` + `index-B_d7q9Mm.js`; public URL 200 |
+| spec canonicalization + evidence audit (2026-12-10) | 14/14 specs canonical, lint 0 issues; 14/14 sidecars match YAML SHA-256 and scenario IDs; fixed `CL-SPEC-0006` missing evidence/stale sidecar and `CL-SPEC-0013` criterion mismatch; semantic validation clean except the root `outputs` glob; atomicity gate still flags 9 nodes with >5 criteria |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -56,7 +57,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 155 default SQLite/unit/API tests across 23 executed files; plus
+Test breakdown: 156 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
 against the local `postgres:16-alpine`). Playwright browser e2e is 8 passed.
 
@@ -175,6 +176,16 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   `web/src/App.tsx`, `web/src/styles.css` and Playwright checks. YAML is
   canonical, `inspect_yaml` reports no issues and the regenerated scenario
   sidecars match the node SHA-256 hashes.
+- Spec verification and canonicalization (2026-12-10): ran the official
+  `spec_yaml_format.py`/`spec_yaml_lint.py` tools over all 14 nodes. Eleven nodes
+  were reformatted (parse-identical YAML), all 14 now lint clean, and every
+  `*.scenarios.json` was regenerated from the canonical bytes; all node and
+  source SHA-256 values match and scenario IDs match the YAML. `CL-SPEC-0006`
+  gained the two missing acceptance-evidence entries, `CL-SPEC-0013` gained the
+  missing sheet sentence in its criterion, and `tests/storage.test.ts` now proves
+  a manual hide survives edit reconciliation and duplicate ingestion. Commands:
+  `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
+  `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
 - Mini App redesign: `web/src/App.tsx` and `web/src/styles.css` now use the
   prototype's visual language: light/dark semantic tokens, 440px Telegram column,
   sticky bottom navigation, compact search + filter panel, redesigned listing
@@ -280,8 +291,8 @@ choice, not an open acceptance criterion.
 Next:
 1. Add rate limiting/CSRF, then decide whether to enable `BILLING_ENFORCE=1`.
 2. Run a live refund smoke only with operator approval.
-3. Clean up remaining graph evidence gaps (`CL-SPEC-0005`, `CL-SPEC-0006`,
-   `CL-SPEC-0009`) and the stale `CL-SPEC-0006` sidecar.
+3. Clean up remaining graph evidence gaps (`CL-SPEC-0005`, `CL-SPEC-0009`) and
+   decide whether to split the 9 nodes above the 5-criterion atomicity gate.
 4. Recurring Stars subscriptions/cancellation remain out of MVP scope.
 
 See `BLOCKERS.md` for the authoritative open-blocker list and `docs/OPERATIONS.md`
@@ -298,9 +309,15 @@ for operations.
   smoke-checked manually.
 - Real Telegram notification delivery is confirmed by the operator, including a
   quoted title; message exactly-once remains an API limitation.
-- Some graph evidence is stale: `CL-SPEC-0005` lacks expired-history/no-notification
-  evidence, `CL-SPEC-0006` has two unfilled criteria and a stale sidecar hash,
-  and `CL-SPEC-0009` still lacks fresh-Compose/self-hosted/real-Telegram evidence.
+- `CL-SPEC-0006` is repaired: its two missing evidence entries are filled, the
+  manual-hide criterion has a storage regression test and its sidecar matches.
+  `CL-SPEC-0005` still lacks expired-history/no-notification evidence and
+  `CL-SPEC-0009` still lacks fresh-Compose/self-hosted/real-Telegram evidence.
+- The semantic validator does not expand the root `CL-SPEC-0001` output glob
+  `specs/nodes/*.yaml`; this is a tooling limitation, not a missing file.
+- The atomicity gate flags `CL-SPEC-0002/0003/0004/0006/0007/0008/0012/0013/0014`
+  for 6-12 acceptance criteria each; splitting them is a scope decision and was
+  not done in this pass.
 
 ## Intentional product limits
 

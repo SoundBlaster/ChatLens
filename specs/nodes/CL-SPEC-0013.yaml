@@ -74,7 +74,8 @@ acceptance_evidence:
     and reflects `aria-pressed`; browser e2e verifies adding, opening «Избранное» and removing the card.'
 - criterion: Panels, the settings sheet, empty states and inline notices reuse the same surface, text
     and action styles; the native Telegram Settings item opens the theme sheet instead of a visible header
-    control.
+    control. On phones the theme sheet is a bottom sheet with rounded top corners, a flush bottom masked
+    by the screen rounding, and safe-area padding; on desktop it floats with equal rounded corners.
   evidence: '`.panel`, `.sheet`, `.emptyState` and `.notice` use the same surface, line and radius tokens.
     `App.tsx` opens `.sheet` from `SettingsButton.onClick`; the sheet offers «Как в Telegram», «Светлая»
     and «Тёмная». On phones `.sheet` uses `24px 24px 0 0` corners, a flush bottom and physical/content

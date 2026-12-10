@@ -182,6 +182,21 @@ describe("SqliteRepository", () => {
     expect(keep.status).toBe("inserted");
   });
 
+  it("preserves a manual hide across edit reconciliation and duplicate ingestion", async () => {
+    const { repo, board } = await setup();
+    const url = "https://example.com/item/manual";
+    const hidden = await repo.upsertOccurrence(occurrence(board, { canonicalUrl: url }));
+    await repo.setVisibility(board.id, hidden.id!, "hidden");
+    await repo.reconcileEdit(board.id, board.chatId, 1, [url], NOW);
+    const duplicate = await repo.upsertOccurrence(occurrence(board, { canonicalUrl: url }));
+    expect(duplicate.status).toBe("duplicate");
+    const rows = await repo.listOccurrences(board.id, board.chatId, 1);
+    expect(rows.find((row) => row.canonicalUrl === url)?.visibility).toBe("hidden");
+    expect((await repo.listCatalog({ boardId: board.id, now: NOW, limit: 10 })).items).toHaveLength(
+      0,
+    );
+  });
+
   it("keeps favorites within one board", async () => {
     const repo = new SqliteRepository();
     const a = await repo.createBoard({ config: config(), secret: "a", now: NOW.toISOString() });
