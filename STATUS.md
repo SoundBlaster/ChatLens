@@ -37,6 +37,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | future application-engine specs (2026-12-10) | created `CL-SPEC-0015..0018` as outlined specs from `chatlens.pdf`: universal entity schema, declarative application spec, multi-view projections, application packages; no runtime code changed |
 | settings Administrator toggle (2026-12-10) | restored a visible «Администрирование» group in Settings; debug keeps only board/user; `CL-SPEC-0013` reconciled; e2e 9 passed; visual 234/312/375/768 with zero overflow and a 44px row |
 | prod settings Administrator deploy (2026-12-10) | commit `7920184`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CQ9asBsC.css` + `index-DoijIGML.js`; bundled JS contains «Администрирование» |
+| prod multi-board + picker deploy (2026-12-10) | commits `b6ddb82..f0fabba`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 9 publications / 1 payment`; public assets `index-CC_PSNVl.css` + `index-CnEhS2XL.js`; public URL 200; unauthenticated discovery returns 401 |
 | allowlist autocorrect off (2026-12-10) | domain textarea disables autocorrect, autocapitalization, autocomplete and spellcheck; `CL-SPEC-0011` and e2e updated; visual 234/312/375/768 with zero overflow |
 | shared-source spec update (2026-12-10) | added `CL-SPEC-0019` (multi-Board source routing) and `CL-SPEC-0020` (Mini App board selection); reconciled `CL-SPEC-0001/0002/0003/0004/0006/0007/0008/0010/0011/0013`; YAML lint 20/20; sidecars 20/20; targeted graph next-move for 0019/0020 returns `refinement_ready` with no gate blockers |
 | shared-source routing backend (2026-12-10) | `findBoardsByChat`, non-unique source lookup, per-Board ingestion fan-out, board-scoped edits/idempotency; `CL-SPEC-0002/0004/0019` evidence updated; unit **165 passed / 11 skipped**, PG **11 passed** on a throwaway database, e2e **9 passed**, build ok, spec lint **20/20** |
@@ -251,6 +252,12 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   Commands: `npm run typecheck`, `npm test` (**159 passed / 11 skipped**),
   `npm run build:web`, `npx playwright test` (**9 passed**), spec lint
   (**18/18 passed**).
+- Multi-board + picker production deploy (2026-12-10): commits
+  `b6ddb82..f0fabba` deployed with `./scripts/deploy-prod.sh`; API/web rebuilt,
+  `/health/ready` returned `200 postgres`, data stayed `1 board / 9
+  publications / 1 payment`, public URL 200, and unauthenticated
+  `GET /v1/boards?chat_id=...` returned 401. `ChatBoards.zip` was held outside
+  the rsync during deploy.
 - Settings Administrator production deploy (2026-12-10): commit `7920184`
   rebuilt api/web and recreated the production containers. `/health/ready`
   returned 200 `postgres`, data remained `1 board / 8 publications / 1 payment`,
