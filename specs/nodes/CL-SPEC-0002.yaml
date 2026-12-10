@@ -26,6 +26,8 @@ acceptance:
 - Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.
 - A revoked administrator and an operation aimed at the wrong topic are denied.
 - A second Board for the same chat/topic is rejected with a conflict.
+- A Board can be created with either built-in template, product_v1 or vacancy_v1, the chosen template
+  is persisted in BoardConfig, and an unsupported template is rejected.
 acceptance_evidence:
 - criterion: An ordinary member cannot create a Board for the Community.
   evidence: 'tests/api.test.ts `requires an administrator to create a board` rejects creation without
@@ -51,6 +53,11 @@ acceptance_evidence:
 - criterion: A second Board for the same chat/topic is rejected with a conflict.
   evidence: tests/api.test.ts `rejects a second board for the same chat/topic` returns 409; tests/storage.pg.test.ts
     `rejects a second board for the same chat/topic` expects BoardExistsError on PostgreSQL.
+- criterion: A Board can be created with either built-in template, product_v1 or vacancy_v1, the chosen
+    template is persisted in BoardConfig, and an unsupported template is rejected.
+  evidence: tests/api.test.ts `creates boards for both built-in templates` creates a vacancy Board and
+    a product Board, reads each back by id and asserts the persisted `entity_schema`; a third request
+    with `article_v1` returns 422. e2e/browser.e2e.ts also creates and renders one Board per template.
 specification:
   objective: Define how a Community becomes a Board through a verified Administrator and a strictly validated,
     versioned configuration, without turning the Board into a copy of the chat.
@@ -97,6 +104,13 @@ specification:
     - When the Administrator saves it
     - Then the request is rejected with a validation error
     - And no new version is created
+  - id: CL-BOARD-004
+    scenario: Board is created for each built-in content template
+    steps:
+    - Given an Administrator of a Community
+    - When the Administrator creates a Board with the product_v1 or vacancy_v1 template
+    - Then the Board stores the chosen built-in template
+    - And an unsupported template is rejected
   open_questions:
   - Whether a Community may have more than one Board per chat/topic is not fixed by the ADR; uniqueness
     needs a decision.

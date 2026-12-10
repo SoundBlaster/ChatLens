@@ -87,6 +87,46 @@ describe("HTTP API", () => {
     expect(response.statusCode).toBe(422);
   });
 
+  it("creates boards for both built-in templates", async () => {
+    for (const [template, chatId] of [
+      ["vacancy_v1", "-2001"],
+      ["product_v1", "-2002"],
+    ] as const) {
+      const created = await app.inject({
+        method: "POST",
+        url: "/v1/boards",
+        headers: { "x-fake-admin": "1" },
+        payload: {
+          config: {
+            ...CONFIG,
+            entity_schema: template,
+            source: { chat_id: chatId, topic_id: null },
+          },
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const fetched = await app.inject({
+        method: "GET",
+        url: `/v1/boards/${created.json().boardId as string}`,
+      });
+      expect(fetched.json().entity_schema).toBe(template);
+    }
+
+    const unsupported = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        config: {
+          ...CONFIG,
+          entity_schema: "article_v1",
+          source: { chat_id: "-2003", topic_id: null },
+        },
+      },
+    });
+    expect(unsupported.statusCode).toBe(422);
+  });
+
   it("versions configuration changes and rejects stale versions", async () => {
     const board = await createBoard();
     const boardId = board.json().boardId as string;
