@@ -1,0 +1,85 @@
+id: CL-SPEC-0017
+title: ChatLens — Multi-view Projections
+kind: spec
+created_at: '2026-12-10T11:35:00Z'
+updated_at: '2026-12-10T11:35:00Z'
+status: outlined
+maturity: 0.2
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0015
+- CL-SPEC-0016
+- CL-SPEC-0006
+- CL-SPEC-0012
+- CL-SPEC-0013
+- CL-SPEC-0014
+source_refs:
+- chatlens.pdf
+ontology_refs:
+- Listing
+- Entity
+- Board
+- Member
+- Administrator
+acceptance:
+- One Board collection can be rendered through multiple configured views without duplicating the underlying
+  records.
+- A view configuration selects the view type, visible fields, filters, sort and grouping; invalid configurations
+  are rejected.
+- The MVP view set is bounded to Catalog, List, Map, Calendar and Table, and a view that lacks its required
+  fields degrades without inventing data.
+- Switching views preserves the active search and compatible filters where the target view supports them.
+- Every view enforces Board isolation, access mode and narrow Telegram viewport constraints.
+acceptance_evidence: []
+specification:
+  objective: Separate the stored Entity projection from its presentation so an Administrator can choose
+    reusable views over the same collection instead of programming a new interface per content type.
+  scope:
+    in:
+    - ViewConfiguration for view type, field selection, filters, sort and grouping.
+    - Reusable Catalog, List, Map, Calendar and Table views.
+    - View switching over one collection.
+    - Graceful degradation for missing location, date or other view-specific fields.
+    - Responsive and accessible view contracts.
+    out:
+    - Arbitrary user-authored rendering code or HTML.
+    - Cross-Board collections.
+    - Map-provider or calendar-account integration beyond the configured data source.
+  behavior:
+  - A collection is projected once; each view reads the same scoped projection.
+  - A view declares the field types it needs and shows an empty state when the data cannot support it.
+  - The Administrator chooses available views; Members can switch among those views.
+  - Search and filters are shared contracts, with view-specific compatibility rules.
+  constraints:
+  - No view may bypass the Board scoping or access policy.
+  - Missing values stay missing; map and calendar views never fabricate coordinates or dates.
+  - The view layer does not own ingestion, extraction or lifecycle state.
+  - Narrow Telegram viewports must not overflow or clip controls.
+  bdd_scenarios:
+  - id: CL-VIEW-001
+    scenario: One collection has several views
+    steps:
+    - Given a Board collection
+    - When Catalog, List and Table views are configured
+    - Then each view shows the same records
+    - And no record is duplicated
+  - id: CL-VIEW-002
+    scenario: Incompatible view data degrades
+    steps:
+    - Given a collection without location or date values
+    - When the Administrator configures a Map or Calendar view
+    - Then the view reports that it cannot render the data
+    - And no coordinates or dates are invented
+  - id: CL-VIEW-003
+    scenario: Filters survive a view switch
+    steps:
+    - Given an active search and compatible filters
+    - When the Member switches views
+    - Then the compatible filters remain active
+    - And incompatible filters are reported rather than silently dropped
+open_questions:
+- The map provider, geocoding source and coordinate privacy rules need a decision.
+- Calendar timezone and recurring-event semantics are not specified.
+- View-specific pagination and sort tie-breaks need a decision.

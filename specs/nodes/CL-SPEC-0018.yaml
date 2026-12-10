@@ -1,0 +1,84 @@
+id: CL-SPEC-0018
+title: ChatLens — Application Packages and Distribution
+kind: spec
+created_at: '2026-12-10T11:35:00Z'
+updated_at: '2026-12-10T11:35:00Z'
+status: outlined
+maturity: 0.15
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0016
+- CL-SPEC-0017
+- CL-SPEC-0009
+source_refs:
+- chatlens.pdf
+ontology_refs:
+- ExportBundle
+- Template
+- BoardConfig
+- Entity
+- Publication
+- Administrator
+acceptance:
+- An ApplicationPackage is versioned and contains a manifest, ApplicationSpec, EntitySchema, view configuration
+  and extraction rules with integrity checks.
+- Installing a package creates or updates an application specification but does not create a Board or
+  import Board records.
+- An upgrade preserves Board data, manual moderation state and local settings, and requires an explicit
+  Administrator action.
+- A package excludes bot tokens, webhook secrets, sessions, payment data and other credentials.
+- Package origin and version are recorded; an unsigned or incompatible package is not silently trusted.
+acceptance_evidence: []
+specification:
+  objective: Make a complete application specification portable so one Community can install a proven
+    configuration from another source without copying data or credentials.
+  scope:
+    in:
+    - Versioned ApplicationPackage manifest and content.
+    - Install and explicit upgrade into an instance.
+    - Compatibility checks against the engine and schema versions.
+    - Origin and integrity metadata.
+    - Separation from Board data export/import.
+    out:
+    - A public marketplace, ranking or payment for packages.
+    - Copying Board records, sessions, payment data or credentials.
+    - Arbitrary executable plugin code.
+  behavior:
+  - A package describes an application, not a Community; binding to a chat remains a separate Administrator
+    action.
+  - Installation validates the whole package before creating a new application version.
+  - An upgrade is never automatic and never rewrites Board data or manual state.
+  - A package with missing or incompatible dependencies fails closed.
+  constraints:
+  - Package content follows the same no-executable-code boundary as ApplicationSpec.
+  - Integrity and origin metadata are checked before installation.
+  - No secrets or payment data are included.
+  - Board data remains governed by the separate ExportBundle boundary.
+  bdd_scenarios:
+  - id: CL-PACKAGE-001
+    scenario: Package installs without Board data
+    steps:
+    - Given a valid ApplicationPackage
+    - When an Administrator installs it
+    - Then a new application specification version exists
+    - And no Board or Board record is created
+  - id: CL-PACKAGE-002
+    scenario: Upgrade preserves local state
+    steps:
+    - Given a Board using an installed package
+    - When the package is upgraded explicitly
+    - Then Board data and manual moderation state are preserved
+    - And the prior package version remains recorded
+  - id: CL-PACKAGE-003
+    scenario: Unsafe package is rejected
+    steps:
+    - Given a package with invalid integrity, incompatible schema or embedded credentials
+    - When installation is attempted
+    - Then it is rejected
+    - And no application version is created
+open_questions:
+- Package signing, trust roots and provenance policy are not specified.
+- Whether a future marketplace is in product scope is undecided.
+- Engine and schema compatibility ranges need a versioning policy.

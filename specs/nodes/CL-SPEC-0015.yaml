@@ -1,0 +1,84 @@
+id: CL-SPEC-0015
+title: ChatLens — Universal Entity Schema and Field Types
+kind: spec
+created_at: '2026-12-10T11:35:00Z'
+updated_at: '2026-12-10T11:35:00Z'
+status: outlined
+maturity: 0.2
+depends_on: []
+refines:
+- CL-SPEC-0001
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0004
+- CL-SPEC-0006
+source_refs:
+- chatlens.pdf
+ontology_refs:
+- Entity
+- Template
+- BoardConfig
+- Publication
+acceptance:
+- A versioned EntitySchema declares an entity type, fields, requiredness, cardinality, constraints and
+  relations, and rejects unknown fields or unsupported field types.
+- 'The engine supports a bounded primitive field set: Text, Number, Money, Range, Date, Location, Enum,
+  EnumList, Boolean, URL, Image and Reference.'
+- Normalization is deterministic and type-directed; a missing or unsupported value stays null and is never
+  invented, coerced to zero or false, or merged across currencies.
+- Search, sort, filter and card rendering semantics derive from the field type and schema rather than
+  from product-specific branches.
+- Schema changes are versioned; existing records keep their interpreted meaning until an explicit migration
+  or rebuild is recorded.
+acceptance_evidence: []
+specification:
+  objective: Generalize the current product_v1 and vacancy_v1 entity models into a bounded, declarative
+    EntitySchema that the engine can store, normalize, search and render without knowing the domain.
+  scope:
+    in:
+    - Versioned EntitySchema with fields, types, requiredness, cardinality, constraints and references.
+    - A bounded primitive field-type library shared by storage, search, filters and views.
+    - Type-directed normalization with null preservation for unknown values.
+    - Schema validation and compatibility checks for reads and writes.
+    - Schema migration policy for existing records.
+    out:
+    - Arbitrary executable validators, scripts or user-defined code.
+    - AI extraction, source fetching and view layout.
+    - Unbounded custom field types in the MVP.
+  behavior:
+  - An EntitySchema is immutable once published; a change creates a new version.
+  - An Entity instance carries only values valid for its schema version plus provenance outside the attribute
+    set.
+  - A rejected or unknown attribute is omitted or null; the engine never guesses a value.
+  - A Reference points to another scoped Entity and is subject to the same Board isolation as its source.
+  constraints:
+  - No executable code in a schema; the engine owns the field-type implementations.
+  - Supported field types are a closed set for the MVP.
+  - Unknown and wrong-typed values remain null; currencies remain distinct.
+  - Schema and Entity data stay Board-scoped; references cannot cross an unauthorized Board boundary.
+  bdd_scenarios:
+  - id: CL-ENTITY-001
+    scenario: Schema version is validated
+    steps:
+    - Given an EntitySchema version
+    - When it is published
+    - Then unknown fields and unsupported types are rejected
+    - And a valid schema is immutable
+  - id: CL-ENTITY-002
+    scenario: Unknown value remains unknown
+    steps:
+    - Given an Entity whose value is missing or wrong-typed
+    - When it is normalized
+    - Then the value is null
+    - And it is not zero, false or an inferred guess
+  - id: CL-ENTITY-003
+    scenario: Field type drives behavior
+    steps:
+    - Given a field declared as Money or Date
+    - When search, sort and filtering run
+    - Then their behavior follows the field type
+    - And no product-specific branch is required
+open_questions:
+- The exact MVP field-type subset and allowed constraints are not fixed.
+- The migration policy for changing a field type on existing records needs a decision.
+- Reference cardinality and cross-schema constraints need a decision.

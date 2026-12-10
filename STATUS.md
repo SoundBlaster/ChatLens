@@ -34,6 +34,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | spec canonicalization + evidence audit (2026-12-10) | 14/14 specs canonical, lint 0 issues; 14/14 sidecars match YAML SHA-256 and scenario IDs; fixed `CL-SPEC-0006` missing evidence/stale sidecar and `CL-SPEC-0013` criterion mismatch; semantic validation clean except the root `outputs` glob; atomicity gate still flags 9 nodes with >5 criteria |
 | import evidence + partial-record guard (2026-12-10) | `src/services/import.ts` rejects partial/non-string records before reading; tests cover expired history quota/no notification and anonymous quarantine; `CL-SPEC-0005`/`CL-SPEC-0009` have evidence for every criterion (0009 keeps fresh-Compose and full Telegram smoke pending); lint 14/14, sidecars 14/14 |
 | board-template spec gap (2026-12-10) | `CL-SPEC-0002` adds `CL-BOARD-004`, a 7th acceptance criterion and evidence; `tests/api.test.ts` creates both built-in templates and rejects an unsupported one; sidecar regenerated; blast radius is additive across `CL-SPEC-0001/0004/0006/0011` |
+| future application-engine specs (2026-12-10) | created `CL-SPEC-0015..0018` as outlined specs from `chatlens.pdf`: universal entity schema, declarative application spec, multi-view projections, application packages; no runtime code changed |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -188,6 +189,13 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Future application-engine specs (2026-12-10): added four outlined specs
+  sourced from `chatlens.pdf` without touching runtime code. `CL-SPEC-0015`
+  defines a universal `EntitySchema` and bounded field types; `CL-SPEC-0016`
+  defines a versioned `ApplicationSpec`; `CL-SPEC-0017` defines multi-view
+  projections; `CL-SPEC-0018` defines portable application packages. They refine
+  `CL-SPEC-0001` and relate to the current Board, ingestion, catalog and
+  portability specs. They are future scope, not part of the MVP.
 - Board-template spec gap (2026-12-10): `CL-SPEC-0002` now states that a Board
   can be created with `product_v1` or `vacancy_v1`, persists the chosen template,
   and rejects an unsupported template. Added scenario `CL-BOARD-004` and the

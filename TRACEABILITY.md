@@ -23,3 +23,13 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 Scenario IDs from `specs/nodes/*.yaml` (`bdd_scenarios`) are the intended
 verification targets; most are only partially covered by the tests above and are
 not yet bound as evidence.
+
+## Future specs (not MVP)
+
+These specs come from `chatlens.pdf` and are intentionally outlined; they do not
+map to current FRs yet:
+
+- `CL-SPEC-0015` — Universal Entity Schema and Field Types.
+- `CL-SPEC-0016` — Declarative Application Specification.
+- `CL-SPEC-0017` — Multi-view Projections.
+- `CL-SPEC-0018` — Application Packages and Distribution.
