@@ -30,6 +30,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | prod safe-area tabbar deploy (2026-12-10) | commit `b149b37`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-BUbpElrM.css` + `index-BM7extgT.js`; public URL 200 |
 | prod settings-sheet deploy (2026-12-10) | commit `6367ea2`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CYpb4gxb.css` + `index-BlkIlc4y.js`; public URL 200 |
 | prod circular close deploy (2026-12-10) | commit `82a36e5`; 44px circular sheet close; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-Ce3-SAaL.css` + `index-DiRxA-3w.js`; public URL 200 |
+| prod centered close-icon deploy (2026-12-10) | commit `b3f6371`; SVG cross centered at `0/0` offset; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-CQ9asBsC.css` + `index-B_d7q9Mm.js`; public URL 200 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -71,7 +72,8 @@ favorites and the lower tab bar and was deployed on 2026-12-10. Commit `b149b37`
 adds physical/content safe-area handling to the tab bar and was deployed on
 2026-12-10. Commit `6367ea2` makes the settings sheet a flush iPhone bottom sheet
 and was deployed on 2026-12-10. Commit `82a36e5` turns its close control into a
-44px circle and was deployed on 2026-12-10.
+44px circle and was deployed on 2026-12-10. Commit `b3f6371` replaces the text
+cross with an optically centered SVG icon and was deployed on 2026-12-10.
 
 ## Implemented (maps to specs)
 
