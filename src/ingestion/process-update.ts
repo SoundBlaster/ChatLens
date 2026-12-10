@@ -44,62 +44,69 @@ export async function processUpdate(
   const chatId = String(message.chat.id);
   const topicId =
     message.message_thread_id !== undefined ? String(message.message_thread_id) : null;
-  const board = await repo.findBoardByChat(chatId, topicId);
-  if (!board) return NO_MATCH;
+  const boards = await repo.findBoardsByChat(chatId, topicId);
+  if (boards.length === 0) return NO_MATCH;
 
-  const author = message.from ? authorKey(board.secret, message.from.id) : null;
   const hint = titleHint(message);
-  const entity = normalizeEntity(board.config.entity_schema, {
-    title: hint ?? null,
-  });
-
-  const accepted = new Map<string, string>();
+  const links: { canonical: string; host: string }[] = [];
+  const seenLinks = new Set<string>();
   for (const link of extractLinks(message)) {
     try {
       const normalized = normalizeUrl(link.raw);
-      if (!isAllowedHost(normalized.host, board.config.allowed_domains)) continue;
-      accepted.set(normalized.canonical, normalized.canonical);
+      if (seenLinks.has(normalized.canonical)) continue;
+      seenLinks.add(normalized.canonical);
+      links.push(normalized);
     } catch (error) {
       if (error instanceof UrlError) continue;
       throw error;
     }
   }
-  const urls = [...accepted.keys()];
-
-  let hidden = 0;
-  if (edited) {
-    hidden = await repo.reconcileEdit(board.id, chatId, message.message_id, urls, now);
-  }
 
   let inserted = 0;
   let duplicates = 0;
   let skipped = 0;
-  for (const canonicalUrl of urls) {
-    const outcome = await repo.upsertOccurrence({
-      board,
-      chatId,
-      messageId: message.message_id,
-      canonicalUrl,
-      sourceDate: new Date(message.date * 1000).toISOString(),
-      authorKey: author,
-      entity,
-      evictOverQuota: true,
-      now,
+  let hidden = 0;
+
+  for (const board of boards) {
+    const author = message.from ? authorKey(board.secret, message.from.id) : null;
+    const entity = normalizeEntity(board.config.entity_schema, {
+      title: hint ?? null,
     });
-    if (outcome.status === "inserted") {
-      inserted += 1;
-      if (outcome.id) {
-        await repo.enqueueEnrichment({
-          boardId: board.id,
-          publicationId: outcome.id,
-          url: canonicalUrl,
-          now,
-          notifySubscriptions: true,
-        });
-        await enqueueNotificationsForPublication(repo, board.id, outcome.id, now);
-      }
-    } else if (outcome.status === "duplicate") duplicates += 1;
-    else skipped += 1;
+    const urls = links
+      .filter((link) => isAllowedHost(link.host, board.config.allowed_domains))
+      .map((link) => link.canonical);
+
+    if (edited) {
+      hidden += await repo.reconcileEdit(board.id, chatId, message.message_id, urls, now);
+    }
+
+    for (const canonicalUrl of urls) {
+      const outcome = await repo.upsertOccurrence({
+        board,
+        chatId,
+        messageId: message.message_id,
+        canonicalUrl,
+        sourceDate: new Date(message.date * 1000).toISOString(),
+        authorKey: author,
+        entity,
+        evictOverQuota: true,
+        now,
+      });
+      if (outcome.status === "inserted") {
+        inserted += 1;
+        if (outcome.id) {
+          await repo.enqueueEnrichment({
+            boardId: board.id,
+            publicationId: outcome.id,
+            url: canonicalUrl,
+            now,
+            notifySubscriptions: true,
+          });
+          await enqueueNotificationsForPublication(repo, board.id, outcome.id, now);
+        }
+      } else if (outcome.status === "duplicate") duplicates += 1;
+      else skipped += 1;
+    }
   }
 
   return { matched: true, inserted, duplicates, skipped, hidden, edited };

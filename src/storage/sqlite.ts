@@ -24,7 +24,6 @@ import type {
   Subscription,
   UpsertOutcome,
 } from "./repository.js";
-import { BoardExistsError } from "./repository.js";
 
 const nodeRequire = createRequire(import.meta.url);
 const { DatabaseSync } = nodeRequire("node:sqlite") as typeof import("node:sqlite");
@@ -103,8 +102,9 @@ CREATE TABLE IF NOT EXISTS boards (
   created_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS boards_chat_topic
-  ON boards (chat_id, COALESCE(topic_id, ''));
+DROP INDEX IF EXISTS boards_chat_topic;
+CREATE INDEX IF NOT EXISTS boards_source_lookup
+  ON boards (chat_id, topic_id, created_at);
 
 CREATE TABLE IF NOT EXISTS board_configs (
   board_id TEXT NOT NULL REFERENCES boards(id),
@@ -249,33 +249,26 @@ export class SqliteRepository implements Repository {
     const id = randomUUID();
     const config: BoardConfig = input.config;
     const topicId = config.source.topic_id ?? null;
-    try {
-      this.transaction(() => {
-        this.db
-          .prepare(
-            "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, billing_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          )
-          .run(
-            id,
-            config.source.chat_id,
-            topicId,
-            1,
-            JSON.stringify(config),
-            input.secret,
-            "inactive",
-            null,
-            input.now,
-          );
-        this.db
-          .prepare("INSERT INTO board_configs (board_id, version, config, created_at) VALUES (?, ?, ?, ?)")
-          .run(id, 1, JSON.stringify(config), input.now);
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("UNIQUE constraint failed")) {
-        throw new BoardExistsError();
-      }
-      throw error;
-    }
+    this.transaction(() => {
+      this.db
+        .prepare(
+          "INSERT INTO boards (id, chat_id, topic_id, config_version, config, secret, billing_state, billing_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          id,
+          config.source.chat_id,
+          topicId,
+          1,
+          JSON.stringify(config),
+          input.secret,
+          "inactive",
+          null,
+          input.now,
+        );
+      this.db
+        .prepare("INSERT INTO board_configs (board_id, version, config, created_at) VALUES (?, ?, ?, ?)")
+        .run(id, 1, JSON.stringify(config), input.now);
+    });
     return {
       id,
       chatId: config.source.chat_id,
@@ -405,13 +398,13 @@ export class SqliteRepository implements Repository {
     return rows.map(toPayment);
   }
 
-  async findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null> {
-    const row = this.db
+  async findBoardsByChat(chatId: string, topicId: string | null): Promise<Board[]> {
+    const rows = this.db
       .prepare(
-        "SELECT * FROM boards WHERE chat_id = ? AND ((topic_id IS NULL AND ? IS NULL) OR topic_id = ?) ORDER BY created_at LIMIT 1",
+        "SELECT * FROM boards WHERE chat_id = ? AND ((topic_id IS NULL AND ? IS NULL) OR topic_id = ?) ORDER BY created_at, id",
       )
-      .get(chatId, topicId, topicId) as Row | undefined;
-    return row ? this.boardFromRow(row) : null;
+      .all(chatId, topicId, topicId) as Row[];
+    return rows.map((row) => this.boardFromRow(row));
   }
 
   async updateBoardConfig(

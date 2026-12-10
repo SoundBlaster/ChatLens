@@ -23,7 +23,6 @@ import type {
   Listing,
   Repository,
 } from "../storage/repository.js";
-import { BoardExistsError } from "../storage/repository.js";
 import type { ChatMemberStatus } from "../telegram/api.js";
 import type { BillingService } from "../services/billing.js";
 import { isAdminStatus, isMemberStatus } from "../telegram/membership.js";
@@ -284,19 +283,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!(await ensureAdmin(request, String(config.source.chat_id)))) {
       return fail(reply, 403, "forbidden", "Administrator verification is required");
     }
-    let board;
-    try {
-      board = await options.repo.createBoard({
-        config,
-        secret: randomBytes(24).toString("hex"),
-        now: now().toISOString(),
-      });
-    } catch (error) {
-      if (error instanceof BoardExistsError) {
-        return fail(reply, 409, "conflict", "Board already exists for this chat/topic");
-      }
-      throw error;
-    }
+    const board = await options.repo.createBoard({
+      config,
+      secret: randomBytes(24).toString("hex"),
+      now: now().toISOString(),
+    });
     return reply.code(201).send({ boardId: board.id, version: board.configVersion });
   });
 

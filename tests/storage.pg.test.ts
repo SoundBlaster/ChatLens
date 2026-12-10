@@ -3,7 +3,6 @@ import { authorKey } from "../src/domain/author.js";
 import type { Board, BoardConfig } from "../src/domain/types.js";
 import { normalizeEntity } from "../src/domain/templates.js";
 import { PgRepository } from "../src/storage/pg.js";
-import { BoardExistsError } from "../src/storage/repository.js";
 import type { ImportedPublication, OccurrenceInput } from "../src/storage/repository.js";
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -195,12 +194,12 @@ describePg("PgRepository", () => {
     expect(await repo.listAllPublications(board.id)).toHaveLength(1);
   });
 
-  it("rejects a second board for the same chat/topic", async () => {
+  it("binds multiple boards to the same chat/topic", async () => {
     const cfg = config();
-    await repo.createBoard({ config: cfg, secret: "a", now: NOW.toISOString() });
-    await expect(
-      repo.createBoard({ config: cfg, secret: "b", now: NOW.toISOString() }),
-    ).rejects.toBeInstanceOf(BoardExistsError);
+    const first = await repo.createBoard({ config: cfg, secret: "a", now: NOW.toISOString() });
+    const second = await repo.createBoard({ config: cfg, secret: "b", now: NOW.toISOString() });
+    expect(second.id).not.toBe(first.id);
+    expect(await repo.findBoardsByChat(cfg.source.chat_id, null)).toHaveLength(2);
   });
 
   it("applies typed product filters", async () => {

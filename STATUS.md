@@ -39,7 +39,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | prod settings Administrator deploy (2026-12-10) | commit `7920184`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CQ9asBsC.css` + `index-DoijIGML.js`; bundled JS contains «Администрирование» |
 | allowlist autocorrect off (2026-12-10) | domain textarea disables autocorrect, autocapitalization, autocomplete and spellcheck; `CL-SPEC-0011` and e2e updated; visual 234/312/375/768 with zero overflow |
 | shared-source spec update (2026-12-10) | added `CL-SPEC-0019` (multi-Board source routing) and `CL-SPEC-0020` (Mini App board selection); reconciled `CL-SPEC-0001/0002/0003/0004/0006/0007/0008/0010/0011/0013`; YAML lint 20/20; sidecars 20/20; targeted graph next-move for 0019/0020 returns `refinement_ready` with no gate blockers |
-| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
+| shared-source routing backend (2026-12-10) | `findBoardsByChat`, non-unique source lookup, per-Board ingestion fan-out, board-scoped edits/idempotency; `CL-SPEC-0002/0004/0019` evidence updated; unit **165 passed / 11 skipped**, PG **11 passed** on a throwaway database, e2e **9 passed**, build ok, spec lint **20/20** |
+| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **165 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -193,6 +194,19 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Shared-source routing backend (2026-12-10): implemented `CL-SPEC-0019` in
+  the API/storage/ingestion slice. The unique `boards_chat_topic` index is
+  replaced by `boards_source_lookup`; `findBoardsByChat` returns every Board
+  bound to a chat/topic. `processUpdate` normalizes links once, filters them
+  through each Board's `allowed_domains`, and writes/enriches/notifies per
+  Board with board-scoped idempotency and edit reconciliation. Added coverage
+  for mixed links, repeated delivery, edits, unmatched events and overlapping
+  allowlists. `docs/OPERATIONS.md` and `TRACEABILITY.md` now describe multiple
+  Boards per source. The Mini App picker (`CL-SPEC-0020`) is still pending.
+  Commands: `npm run typecheck`, `npm test` (**165 passed / 11 skipped**),
+  `npx vitest run tests/storage.pg.test.ts` on a throwaway PG database
+  (**11 passed**), `npm run build`, `npx playwright test` (**9 passed**), YAML
+  lint (**20/20 passed**), sidecars (**20/20 SHA-256 matched**).
 - Shared-source specs (2026-12-10): added `CL-SPEC-0019` for explicit
   `SourceBinding` records, one source feeding several Boards, per-Board
   allowlist routing, idempotent fan-out, board-scoped edits and unmatched-event

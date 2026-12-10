@@ -126,7 +126,7 @@ fuser -k 3001/tcp
   истёкшие квоту не расходуют. При live-превышении квоты старейшие active/pending
   записи получают `visibility=evicted`, новая публикуется; сообщение в Telegram
   не удаляется. History import не вытесняет live-записи, а пропускает лишние.
-- Одна доска на `(chat_id, topic_id)` (уникальный индекс, повтор → 409).
+- Несколько досок могут быть привязаны к одному `(chat_id, topic_id)`; каждое сообщение проходит по всем привязанным доскам и фильтруется их `allowed_domains`. Повторная доска с тем же source разрешена; дубли Publication отсекаются ключом `(board_id, chat_id, message_id, canonical_url)`.
 - Конфиг строгий и явный (дефолтов в API нет); документированные дефолты для демо:
   TTL 30 дней, quota 5, `members`, `automatic`.
 - `author_key = HMAC(board_secret, telegram_id)`; секрет не переносится при

@@ -2,7 +2,7 @@ id: CL-SPEC-0004
 title: ChatLens — Ingestion and Source Projection
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T20:45:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -53,9 +53,10 @@ acceptance_evidence:
     a single stored row.
 - criterion: A SourceEvent is routed to every bound Board that accepts at least one URL; one message may
     create Publications in one, several or no Boards, and fan-out is idempotent.
-  evidence: Specified only. The current ingestion lookup returns one Board per chat/topic, so the existing
-    idempotency tests cover a single Board. CL-SPEC-0019 defines multi-Board fan-out; implementation and
-    tests are pending.
+  evidence: tests/ingestion.process.test.ts `routes one shared-source message to each matching board`
+    asserts two Publications in two Boards; `is idempotent across every routed board`, `reconciles an
+    edit only in boards that accepted the URL`, `does not create a publication when no board accepts the
+    URL` and `fans one URL out to every board that allows it` cover the fan-out branches.
 - criterion: Editing a message recomputes its URL set and hides removed occurrences while preserving manual
     hides.
   evidence: tests/storage.test.ts `reconciles edits by hiding removed URLs and preserving manual hides`

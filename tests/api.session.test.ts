@@ -118,7 +118,7 @@ describe("session + membership access", () => {
   });
 
   it("allows a member with a bearer token and no dev header", async () => {
-    const board = await repo.findBoardByChat("-1001", null);
+    const [board] = await repo.findBoardsByChat("-1001", null);
     const response = await app.inject({
       method: "GET",
       url: `/v1/boards/${board?.id}/listings`,
@@ -130,7 +130,7 @@ describe("session + membership access", () => {
 
   it("denies a non-member via getChatMember", async () => {
     readStatus = "left";
-    const board = await repo.findBoardByChat("-1001", null);
+    const [board] = await repo.findBoardsByChat("-1001", null);
     const response = await app.inject({
       method: "GET",
       url: `/v1/boards/${board?.id}/listings`,
@@ -140,7 +140,7 @@ describe("session + membership access", () => {
   });
 
   it("rejects an invalid bearer token", async () => {
-    const board = await repo.findBoardByChat("-1001", null);
+    const [board] = await repo.findBoardsByChat("-1001", null);
     const response = await app.inject({
       method: "GET",
       url: `/v1/boards/${board?.id}/listings`,

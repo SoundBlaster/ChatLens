@@ -2,9 +2,9 @@ id: CL-SPEC-0019
 title: ChatLens — Shared Source Multi-Board Routing
 kind: spec
 created_at: '2026-12-10T09:30:00Z'
-updated_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T20:45:00Z'
 status: specified
-maturity: 0.5
+maturity: 0.6
 depends_on: []
 refines:
 - CL-SPEC-0002
@@ -28,8 +28,8 @@ ontology_refs:
 - CanonicalURL
 - Template
 acceptance:
-- A Community chat or topic may bind more than one Board; each SourceBinding is explicit, and a duplicate
-  binding for the same Board and source is rejected.
+- A Community chat or topic may bind more than one Board; each SourceBinding is explicit, and the source
+  lookup returns every bound Board.
 - One SourceEvent is routed to every bound Board whose allowed domains accept at least one extracted URL;
   one message may produce Publications in one, several or no Boards.
 - Each URL is written only to the Board that accepted it; a message with an Ozon link and an hh.ru link
@@ -43,33 +43,36 @@ acceptance:
 - A SourceEvent that no bound Board accepts remains durable and observable but creates no Publication.
 acceptance_evidence:
 - criterion: A Community chat or topic may bind more than one Board; each SourceBinding is explicit, and
-    a duplicate binding for the same Board and source is rejected.
-  evidence: Specified only. Current code still enforces one Board per chat/topic through the unique index
-    `boards_chat_topic` and `findBoardByChat`; tests/api.test.ts and tests/storage.pg.test.ts assert the
-    old conflict. The source-binding migration is pending.
+    the source lookup returns every bound Board.
+  evidence: tests/api.test.ts `creates multiple boards for the same chat/topic` creates two Boards on
+    one source; tests/storage.pg.test.ts `binds multiple boards to the same chat/topic` creates two Boards
+    and `findBoardsByChat` returns both. The unique source index is dropped and replaced by the non-unique
+    `boards_source_lookup` index.
 - criterion: One SourceEvent is routed to every bound Board whose allowed domains accept at least one
     extracted URL; one message may produce Publications in one, several or no Boards.
-  evidence: Specified only. src/ingestion/process-update.ts currently calls `findBoardByChat` and returns
-    one Board; multi-Board fan-out is not implemented.
+  evidence: tests/ingestion.process.test.ts `routes one shared-source message to each matching board`;
+    src/ingestion/process-update.ts resolves `findBoardsByChat` and routes each normalized URL through
+    every bound Board's allowlist.
 - criterion: Each URL is written only to the Board that accepted it; a message with an Ozon link and an
     hh.ru link yields a product Publication and a vacancy Publication without a shared Entity.
-  evidence: Specified only. Per-Board allowlist filtering exists in process-update.ts, but it is applied
-    to a single Board. The mixed-source split test is pending.
+  evidence: tests/ingestion.process.test.ts `routes one shared-source message to each matching board`
+    asserts the vacancy Board contains only the jobs URL and the product Board only the shop URL.
 - criterion: A URL accepted by several Boards creates one Publication per Board, and each Board applies
     its own Template, TTL, quota, moderation and visibility rules independently.
-  evidence: Specified only. The publications unique key already includes board_id (src/storage/pg.ts),
-    so storage can represent one occurrence per Board; no fan-out caller exists yet.
+  evidence: tests/ingestion.process.test.ts `fans one URL out to every board that allows it` asserts two
+    Publications from one URL; the publications unique key includes board_id, so the occurrences stay
+    independent.
 - criterion: Repeated delivery of an update is idempotent across every routed Board; it creates no duplicate
     Publication and charges each Board's quota at most once.
-  evidence: Specified only. Existing idempotency tests cover one Board; the multi-Board upsert and quota
-    test is pending.
+  evidence: tests/ingestion.process.test.ts `is idempotent across every routed board` repeats the same
+    update, sees `inserted=0` and `duplicates=2`, and leaves one Listing in each Board.
 - criterion: Editing a message reconciles each routed Board separately; a removed URL is hidden in every
     Board where it existed, and a Board that never accepted it is unchanged.
-  evidence: Specified only. reconcileEdit is already Board-scoped, but process-update.ts calls it for
-    one Board. Multi-Board edit coverage is pending.
+  evidence: tests/ingestion.process.test.ts `reconciles an edit only in boards that accepted the URL`
+    hides the removed product Publication and leaves the vacancy Publication visible.
 - criterion: A SourceEvent that no bound Board accepts remains durable and observable but creates no Publication.
-  evidence: Specified only. source_events is already durable per update; an unmatched-routing observation
-    and counter are pending.
+  evidence: tests/ingestion.process.test.ts `keeps an unmatched shared-source update durable` gets `matched=true`
+    and `inserted=0`, then a repeated webhook delivery is rejected as a duplicate SourceEvent.
 specification:
   objective: Let one Telegram chat or topic feed several Boards without merging their catalogs, by making
     source bindings explicit and routing each URL through the destination Board's own rules.
@@ -103,8 +106,7 @@ specification:
   - Writes to different Boards are independent; a failure in one Board does not roll back another Board's
     committed Publication, and retries stay idempotent.
   - No Entity, Publication, Favorite or Subscription is shared across Boards.
-  - A duplicate SourceBinding for the same Board and source is rejected; distinct Boards may bind the
-    same source.
+  - Distinct Boards may bind the same source; one Board has one current source.
   - Binding changes are explicit and auditable; they do not silently rewrite existing Publications.
   - The source lookup must be indexed for `chat_id` and optional `topic_id`.
   bdd_scenarios:

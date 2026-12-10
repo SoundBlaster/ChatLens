@@ -69,13 +69,6 @@ export interface OccurrenceInput {
 
 export type UpsertStatus = "inserted" | "duplicate" | "quota" | "blocked" | "expired";
 
-export class BoardExistsError extends Error {
-  constructor() {
-    super("A board already exists for this chat/topic");
-    this.name = "BoardExistsError";
-  }
-}
-
 export interface UpsertOutcome {
   status: UpsertStatus;
   id?: string;
@@ -168,7 +161,7 @@ export interface Repository {
   getPayment(telegramPaymentChargeId: string): Promise<Payment | null>;
   refundPayment(telegramPaymentChargeId: string, now: Date): Promise<Payment | null>;
   listPayments(boardId: string): Promise<Payment[]>;
-  findBoardByChat(chatId: string, topicId: string | null): Promise<Board | null>;
+  findBoardsByChat(chatId: string, topicId: string | null): Promise<Board[]>;
   updateBoardConfig(
     boardId: string,
     expectedVersion: number,

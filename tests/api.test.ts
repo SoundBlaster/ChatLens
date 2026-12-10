@@ -561,9 +561,19 @@ describe("HTTP API", () => {
     expect(forged.statusCode).toBe(401);
   });
 
-  it("rejects a second board for the same chat/topic", async () => {
-    expect((await createBoard()).statusCode).toBe(201);
-    expect((await createBoard()).statusCode).toBe(409);
+  it("creates multiple boards for the same chat/topic", async () => {
+    const first = await createBoard();
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        config: { ...CONFIG, name: "Products", entity_schema: "product_v1" },
+      },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    expect(first.json().boardId).not.toBe(second.json().boardId);
   });
 
   it("rejects invalid and template-incompatible filters", async () => {

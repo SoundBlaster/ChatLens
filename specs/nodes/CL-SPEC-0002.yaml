@@ -2,7 +2,7 @@ id: CL-SPEC-0002
 title: ChatLens — Board and Configuration
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T20:45:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -28,8 +28,8 @@ acceptance:
 - A configuration change produces a new immutable BoardConfig version.
 - Invalid configuration is rejected, including unknown fields, invalid domains, TTL <= 0 and quota < 1.
 - A revoked administrator and an operation aimed at the wrong topic are denied.
-- A Community chat/topic may bind more than one Board through explicit source bindings; a duplicate binding
-  for the same Board and source is rejected with a conflict.
+- A Community chat/topic may bind more than one Board through explicit source bindings, and the source
+  lookup returns every bound Board.
 - A Board can be created with either built-in template, product_v1 or vacancy_v1, the chosen template
   is persisted in BoardConfig, and an unsupported template is rejected.
 acceptance_evidence:
@@ -54,12 +54,11 @@ acceptance_evidence:
     creation after the administrator becomes a plain member and after membership returns null. tests/ingestion.process.test.ts
     `routes only messages from the configured topic` ignores a message from another topic and accepts
     only the configured topic.
-- criterion: A Community chat/topic may bind more than one Board through explicit source bindings; a duplicate
-    binding for the same Board and source is rejected with a conflict.
-  evidence: Specified only. The current implementation still enforces one Board per chat/topic, so tests/api.test.ts
-    `rejects a second board for the same chat/topic` and tests/storage.pg.test.ts `rejects a second board
-    for the same chat/topic` describe the old behavior. CL-SPEC-0019 replaces this constraint; implementation
-    and tests are pending.
+- criterion: A Community chat/topic may bind more than one Board through explicit source bindings, and
+    the source lookup returns every bound Board.
+  evidence: tests/api.test.ts `creates multiple boards for the same chat/topic` creates a vacancy and
+    a product Board on the same source and gets distinct board ids; tests/storage.pg.test.ts `binds multiple
+    boards to the same chat/topic` creates two Boards and `findBoardsByChat` returns both.
 - criterion: A Board can be created with either built-in template, product_v1 or vacancy_v1, the chosen
     template is persisted in BoardConfig, and an unsupported template is rejected.
   evidence: tests/api.test.ts `creates boards for both built-in templates` creates a vacancy Board and
@@ -91,7 +90,7 @@ specification:
   - Access mode is members or public and is enforced by the server, not the client.
   - Rule and quota changes affect future occurrences; existing records are not silently rewritten.
   constraints:
-  - A duplicate binding for the same Board and source is rejected; distinct Boards may bind the same source.
+  - Distinct Boards may bind the same source; one Board has one current source.
   - Board secret seeds author_key derivation and is never exposed.
   - The ordinary-member case is checked server-side against Community membership, never against client-provided
     role data.
@@ -129,8 +128,8 @@ specification:
     - Given an Administrator of a Community chat or topic
     - When the Administrator binds a second Board to the same source
     - Then both Boards are accepted with distinct identities
-    - And a duplicate binding for the same Board and source is rejected
+    - And the source lookup returns both Boards
   open_questions:
-  - Whether Board creation should also create its first SourceBinding or leave provisioning to a separate
-    administrator action is not decided.
+  - Whether source bindings should be separate administrator-managed records or remain part of BoardConfig
+    is not decided.
   - Default values for TTL, quota, access mode and moderation are not specified in the source documents.

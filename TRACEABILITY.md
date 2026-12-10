@@ -6,8 +6,8 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 | FR | Status | Where |
 |---|---|---|
 | FR-01 Board connect | partial | real `getChatMember` admin path implemented behind `TELEGRAM_FAKE_AUTH=0`; default local fake-admin headers; `tests/api.session.test.ts` |
-| FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, board uniqueness per chat/topic, both built-in templates (`product_v1`, `vacancy_v1`) accepted and persisted, administrator allowlist panel (`PUT /v1/boards/:id/allowed-domains`), `tests/domain.config.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` |
-| FR-03 Live ingestion | yes | `src/ingestion/*`, secret-validated webhook route, optional `TELEGRAM_MODE=webhook` registration, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts`, `tests/api.test.ts`, `tests/telegram.webhook.test.ts` |
+| FR-02 Configuration | yes (MVP) | `src/domain/config.ts`, `PATCH /v1/boards/:id` versioning, multiple Boards per chat/topic source via `findBoardsByChat`, both built-in templates (`product_v1`, `vacancy_v1`) accepted and persisted, administrator allowlist panel (`PUT /v1/boards/:id/allowed-domains`), `tests/domain.config.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` |
+| FR-03 Live ingestion | yes | `src/ingestion/*`, secret-validated webhook route, optional `TELEGRAM_MODE=webhook` registration, shared-source fan-out across bound Boards, `tests/ingestion.extract.test.ts`, `tests/ingestion.process.test.ts`, `tests/api.test.ts`, `tests/telegram.webhook.test.ts` |
 | FR-04 Backfill | partial | `src/services/import.ts` validates full and partial records; `tests/api.test.ts` covers counters, malformed/partial exports, expired history not spending quota or notifying, and anonymous quarantine; browser parser pending |
 | FR-05 Catalog / Rules UX | yes (API + Mini App) | listing SQL with typed filters (both stores), `web/` React Mini App, read-only «Правила» tab (`?tab=rules`) with board-specific values, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/api.test.ts`, `e2e/browser.e2e.ts` (both templates, unknown fields, board isolation, rules text/config/no catalog cards, overflow) |
 | FR-06 Limits/TTL | yes | `src/domain/lifecycle.ts`, live quota eviction in `sqlite.ts`/`pg.ts`, `tests/domain.lifecycle.test.ts`, `tests/storage.test.ts`, `tests/storage.pg.test.ts`, `tests/ingestion.process.test.ts` |
@@ -23,6 +23,12 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 Scenario IDs from `specs/nodes/*.yaml` (`bdd_scenarios`) are the intended
 verification targets; most are only partially covered by the tests above and are
 not yet bound as evidence.
+
+## Additional specs
+
+- `CL-SPEC-0019` — Shared Source Multi-Board Routing: backend implemented
+  (`findBoardsByChat`, fan-out, idempotent edits); Mini App board picker is
+  `CL-SPEC-0020` and remains pending.
 
 ## Future specs (not MVP)
 
