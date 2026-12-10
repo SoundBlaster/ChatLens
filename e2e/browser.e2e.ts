@@ -269,6 +269,10 @@ test("updates the link allowlist from the administrator panel", async ({ page, r
   const board = await createBoard(request, "Domains E2E", "vacancy_v1");
   await openBoard(page, board.boardId, "rules", true);
   const domains = page.getByLabel("Домены для ссылок");
+  await expect(domains).toHaveAttribute("autocorrect", "off");
+  await expect(domains).toHaveAttribute("autocapitalize", "none");
+  await expect(domains).toHaveAttribute("autocomplete", "off");
+  await expect(domains).toHaveAttribute("spellcheck", "false");
   await expect(domains).toHaveValue("example.com");
   await domains.fill("https://hh.ru/vacancy/123\navito.ru");
   await page.getByRole("button", { name: "Сохранить список" }).click();

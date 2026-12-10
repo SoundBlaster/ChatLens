@@ -862,6 +862,10 @@ export default function App(): JSX.Element {
                 aria-label="Домены для ссылок"
                 className="settings__input"
                 placeholder={"example.com\nhh.ru"}
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 value={domainDraft}
                 onChange={(event) => setDomainDraft(event.target.value)}
               />
