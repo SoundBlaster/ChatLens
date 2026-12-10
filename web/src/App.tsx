@@ -253,14 +253,18 @@ function ListingCard({
   item,
   template,
   admin,
+  favorite,
   onHide,
   onApprove,
+  onToggleFavorite,
 }: {
   item: Listing;
   template: Template;
   admin: boolean;
+  favorite: boolean;
   onHide: (item: Listing) => void;
   onApprove: (item: Listing) => void;
+  onToggleFavorite: (item: Listing) => void;
 }): JSX.Element {
   const host = hostOf(item.canonicalUrl);
   const title = asText(item.entity["title"]) ?? host;
@@ -298,6 +302,16 @@ function ListingCard({
         <a className="card__link" href={item.canonicalUrl} target="_blank" rel="noreferrer noopener">
           Открыть · {host} ↗
         </a>
+        <button
+          className={favorite ? "card__favorite is-active" : "card__favorite"}
+          type="button"
+          aria-label={favorite ? "Убрать из избранного" : "Добавить в избранное"}
+          aria-pressed={favorite}
+          title={favorite ? "В избранном" : "В избранное"}
+          onClick={() => onToggleFavorite(item)}
+        >
+          <Icon name="favorites" />
+        </button>
         {admin ? (
           <span className="card__admin">
             <button type="button" onClick={() => onHide(item)}>
@@ -338,6 +352,7 @@ export default function App(): JSX.Element {
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [items, setItems] = useState<Listing[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -622,6 +637,23 @@ export default function App(): JSX.Element {
   }, [boardId, tab, token, authReady, authFailed]);
 
   useEffect(() => {
+    if (!authReady || authFailed || !boardId) return;
+    let cancelled = false;
+    void api<{ items: Listing[] }>(`/v1/boards/${boardId}/favorites`, {
+      headers: authHeaders(userId, admin, token),
+    })
+      .then((data) => {
+        if (!cancelled) setFavoriteIds(new Set(data.items.map((item) => item.id)));
+      })
+      .catch(() => {
+        if (!cancelled) setFavoriteIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId, userId, admin, token, authReady, authFailed]);
+
+  useEffect(() => {
     if (!authReady || authFailed || !boardId || tab !== "subscriptions") return;
     let cancelled = false;
     setSubLoading(true);
@@ -668,6 +700,35 @@ export default function App(): JSX.Element {
       await refreshLists("reset");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Moderation failed");
+    }
+  }
+
+  async function toggleFavorite(item: Listing): Promise<void> {
+    if (!boardId) return;
+    const next = !favoriteIds.has(item.id);
+    setFavoriteIds((current) => {
+      const updated = new Set(current);
+      if (next) updated.add(item.id);
+      else updated.delete(item.id);
+      return updated;
+    });
+    if (!next && tab === "favorites") {
+      setItems((current) => current.filter((listing) => listing.id !== item.id));
+    }
+    try {
+      await api(`/v1/boards/${boardId}/favorites/${item.id}`, {
+        method: next ? "PUT" : "DELETE",
+        headers: authHeaders(userId, false, token),
+      });
+    } catch (cause) {
+      setFavoriteIds((current) => {
+        const updated = new Set(current);
+        if (next) updated.delete(item.id);
+        else updated.add(item.id);
+        return updated;
+      });
+      if (!next && tab === "favorites") void refreshLists("reset");
+      setError(cause instanceof Error ? cause.message : "Failed to update favorite");
     }
   }
 
@@ -985,8 +1046,10 @@ export default function App(): JSX.Element {
                       item={item}
                       template={template}
                       admin={admin}
+                      favorite={favoriteIds.has(item.id)}
                       onHide={(listing) => void moderate(listing, "hide")}
                       onApprove={(listing) => void moderate(listing, "approve")}
+                      onToggleFavorite={(listing) => void toggleFavorite(listing)}
                     />
                   ) : null,
                 )}

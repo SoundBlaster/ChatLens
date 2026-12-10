@@ -49,8 +49,8 @@ acceptance_evidence:
 - criterion: The bottom navigation remains pinned to the viewport bottom on short and long pages, uses
     the Telegram content safe-area inset and does not obscure the last card.
   evidence: '`.app` is a `100dvh` flex column, `.app__main` flexes and `.bottomNav` is sticky at the bottom.
-    Its padding adds `--tg-content-safe-area-inset-bottom` with an `env(safe-area-inset-bottom)` fallback.
-    Screenshots at 234 and 312 show the last card above the nav at scroll end.'
+    Its padding keeps a 16px base inset plus `--tg-content-safe-area-inset-bottom` with an `env(safe-area-inset-bottom)`
+    fallback. Screenshots at 234 and 312 show the last card above the nav at scroll end.'
 - criterion: The theme follows the Telegram color scheme by default, can be overridden to auto/light/dark
     from the Settings sheet, applies to the full viewport and uses semantic tokens instead of light-only
     component colors.

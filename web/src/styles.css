@@ -473,6 +473,33 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.card__favorite {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.card__favorite:hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.card__favorite.is-active {
+  color: var(--accent);
+  border-color: currentColor;
+  background: var(--icon-bg);
+}
+
+.card__favorite.is-active svg {
+  fill: currentColor;
+}
+
 .card__admin {
   display: flex;
   flex-wrap: wrap;
@@ -725,7 +752,7 @@ code {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
-  padding: 7px 4px calc(8px + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 8px 4px calc(16px + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
   border-top: 1px solid var(--line);
   background: var(--surface);
 }

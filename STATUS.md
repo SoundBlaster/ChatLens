@@ -23,8 +23,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | `CL-SPEC-0011` acceptance evidence | shape + semantic validation clean; 4/4 criteria; `CL-SPEC-0011.scenarios.json` regenerated |
 | rules page screenshots | `/tmp/chatlens-shots-rules` at 234/312/375/768; «Правила» shows board values (example.com, 30 days, 5 cards), no horizontal overflow or clipped text |
 | allowlist panel screenshots | `/tmp/chatlens-shots-domains` at 234/312/375/768; admin textarea, save button and count badge remain usable with no horizontal overflow |
-| `CL-SPEC-0012..0014` design-spec update | status `specified`, maturity 0.6; canonical YAML lint clean; scenario sidecars regenerated and SHA-256 matched (4/5/5 scenarios) |
-| `npx playwright test` (`e2e/browser.e2e.ts`) | **7 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| `CL-SPEC-0012..0014` design-spec update | status `specified`, maturity 0.6; canonical YAML lint clean; scenario sidecars regenerated and SHA-256 matched (4/6/5 scenarios) |
+| `npx playwright test` (`e2e/browser.e2e.ts`) | **8 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, card favorite add/open/remove, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
 | prod design feedback deploy (2026-12-10) | commit `8404241`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CjB4Rvh5.css` + `index-C0v3XYFc.js`; public URL 200 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
@@ -53,7 +53,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 
 Test breakdown: 155 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 7 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 8 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -193,10 +193,20 @@ production was redeployed from it on 2026-12-10.
   (155 passed / 11 skipped), `npm run build:web`, `npx playwright test`
   (7 passed). `CL-SPEC-0012..0014` were then updated to `specified`, and their
   scenario sidecars were regenerated after canonical YAML formatting.
+- Card favorite and nav spacing pass (2026-12-10): every listing card has a
+  44x44px bookmark control that toggles `PUT/DELETE /favorites/:listingId`, uses
+  `aria-pressed` and fills the bookmark when active; the «Избранное» tab reflects
+  the change immediately. The bottom navigation keeps a 16px base inset plus the
+  Telegram safe-area inset. Browser e2e now covers add, open «Избранное» and
+  remove. Screenshots at 234/312/375/768 remain overflow-free; `npm run typecheck`,
+  `npm test` (155 passed / 11 skipped), `npm run build:web`, `npx playwright test`
+  (8 passed). `CL-SPEC-0013` now includes the favorite control and a sixth
+  component scenario; sidecars were regenerated.
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
   isolation, clean catalog without old header/debug/admin panels, opt-in
-  subscription save/reload/delete and overflow at 234/312/375/768 (7 tests).
+  subscription save/reload/delete, card favorite add/open/remove and overflow at
+  234/312/375/768 (8 tests).
 - Telegram adapters: `TelegramApi` (`getMe`, `getUpdates`, `getChatMember`,
   `sendMessage`, `setWebhook`, `deleteWebhook`), `runPolling` (`getUpdates` loop with offset),
   `TelegramMembershipGateway` (60s read cache, uncached admin read, fail-closed);

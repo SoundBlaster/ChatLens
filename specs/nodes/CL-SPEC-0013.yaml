@@ -35,8 +35,9 @@ acceptance:
 - Search input, filter panel and listing cards share surface, radius and focus treatment; search uses
   a search keyboard hint, keeps a 16px font to avoid iOS zoom and is separated from the filter panel by
   the shared vertical gap.
-- Listing cards use one hierarchy for source and time, title, amount, location, tags and primary/secondary
-  actions; long Russian text wraps or truncates without clipping or page overflow.
+- Listing cards use one hierarchy for source and time, title, amount, location, tags, primary/secondary
+  actions and a bookmark favorite toggle; long Russian text wraps or truncates without clipping or page
+  overflow.
 - Panels, the settings sheet, empty states and inline notices reuse the same surface, text and action
   styles; the native Telegram Settings item opens the theme sheet instead of a visible header control.
 - Administrator billing and link-allowlist controls appear only on their owning tabs and never on the
@@ -62,11 +63,13 @@ acceptance_evidence:
     a computed font size of 16px. `.catalogTools` uses a 10px flex gap, so the filter panel no longer
     touches the search field; Chromium measured a 10px gap at 234px. Focus treatment comes from the shared
     `:focus-visible` rule.
-- criterion: Listing cards use one hierarchy for source and time, title, amount, location, tags and primary/secondary
-    actions; long Russian text wraps or truncates without clipping or page overflow.
+- criterion: Listing cards use one hierarchy for source and time, title, amount, location, tags, primary/secondary
+    actions and a bookmark favorite toggle; long Russian text wraps or truncates without clipping or page
+    overflow.
   evidence: '`.card` keeps the source row, title, amount, meta/tags and action row in one hierarchy. `.card__amount`
-    uses `clamp(17px, 5.4vw, 21px)` with `white-space: nowrap`, while titles and locations wrap. Browser
-    e2e verifies both templates and no overflow at 234/312/375/768.'
+    uses `clamp(17px, 5.4vw, 21px)` with `white-space: nowrap`, while titles and locations wrap. The footer
+    includes a 44x44px `.card__favorite` bookmark button that toggles `PUT/DELETE /favorites/:listingId`
+    and reflects `aria-pressed`; browser e2e verifies adding, opening «Избранное» and removing the card.'
 - criterion: Panels, the settings sheet, empty states and inline notices reuse the same surface, text
     and action styles; the native Telegram Settings item opens the theme sheet instead of a visible header
     control.
@@ -82,8 +85,8 @@ acceptance_evidence:
 - criterion: Interactive controls define default, pressed, active, disabled and focus-visible states;
     icon-only controls have accessible names and at least a 44x44px touch target.
   evidence: The shared `:focus-visible` rule is present, icon-only buttons carry `aria-label` values and
-    primary/secondary/icon buttons keep a minimum 44px height. The bottom navigation items keep a 54px
-    minimum height at 234px.
+    primary/secondary/icon buttons keep a minimum 44px height. The card bookmark, filter and navigation
+    controls keep at least a 44px touch target; the bottom navigation items are 54px high at 234px.
 specification:
   objective: Turn the visual language of the prototype into a small set of reusable component contracts
     for the existing Mini App screens. The components carry visual hierarchy and interaction states only;
@@ -133,7 +136,7 @@ specification:
   - id: CL-DS-COMP-003
     scenario: Icon-only control is operable
     steps:
-    - Given a filter or navigation control without a text label
+    - Given a favorite, filter or navigation control without a text label
     - When the control is focused or tapped
     - Then it has a visible focus state and an accessible name
     - And its touch target is at least 44 by 44 pixels
@@ -151,6 +154,13 @@ specification:
     - When the screen renders
     - Then billing and allowlist panels are absent
     - And they appear only on «Мои» and «Правила» respectively
+  - id: CL-DS-COMP-006
+    scenario: Favorite is toggled from a listing card
+    steps:
+    - Given a Listing card in the catalog
+    - When the user taps the bookmark control
+    - Then the card and «Избранное» tab reflect the saved state
+    - And tapping the control again removes the listing from favorites
   open_questions:
   - Whether the Mini App should derive the administrator flag from the server instead of local debug state
     is not decided.

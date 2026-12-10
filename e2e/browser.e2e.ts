@@ -175,6 +175,31 @@ test("keeps the catalog free of the old header, debug and admin panels", async (
   await expect(search).toHaveCSS("font-size", "16px");
 });
 
+test("toggles a favorite from the card and shows it in the favorites tab", async ({
+  page,
+  request,
+}) => {
+  const board = await createBoard(request, "Favorites E2E", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Favorite role", company: "Acme" },
+    "favorite",
+  );
+  await openBoard(page, board.boardId);
+  await expect(page.getByRole("button", { name: "Добавить в избранное" })).toBeVisible();
+  await page.getByRole("button", { name: "Добавить в избранное" }).click();
+  await expect(page.getByRole("button", { name: "Убрать из избранного" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Избранное" }).click();
+  await expect(page.getByRole("heading", { name: "Избранное" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Favorite role" })).toBeVisible();
+  await page.getByRole("button", { name: "Убрать из избранного" }).click();
+  await expect(page.getByText("Пусто.")).toBeVisible();
+});
+
 test("shows plain-language board rules without catalog data", async ({ page, request }) => {
   const board = await createBoard(request, "Rules E2E", "vacancy_v1");
   await openBoard(page, board.boardId, "rules");
