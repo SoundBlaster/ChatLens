@@ -92,6 +92,11 @@ fuser -k 3001/tcp
   `TELEGRAM_FAKE_AUTH=0` членство проверяется через `getStatus` (кэш 60с), админские
   операции — через `getStatusUncached` (fail-closed). При `TELEGRAM_FAKE_AUTH=1`
   используются заголовки, сеть к Telegram для доступа не требуется.
+- `GET /v1/boards?chat_id=<id>&topic_id=<id>` — аутентифицированный discovery:
+  возвращает только доступные вызывающему доски в виде `id/name/entity_schema`,
+  без chat id, секретов и счётчиков. `GET /v1/boards/:id` тоже проверяет доступ;
+  неизвестная и недоступная доска дают одинаковый `404`, чтобы не раскрывать факт
+  существования.
 - `SESSION_SECRET` по умолчанию `local-dev-session-secret` — для чего-то кроме
   локали задать свой.
 - Чтобы включить реальный доступ: `TELEGRAM_FAKE_AUTH=0` + `SESSION_SECRET`, клиент
@@ -138,8 +143,8 @@ fuser -k 3001/tcp
 - `DATABASE_URL` задан → PostgreSQL (миграции на старте), иначе SQLite
   (`DATABASE_PATH`, поддерживается `:memory:`).
 - Compose публикует PG на `127.0.0.1:5433` — для host-поллера.
-- Тесты: по умолчанию SQLite (**153 passed**, 11 PG skipped); browser e2e
-  `npx playwright test` (**4 passed**); Postgres отдельно:
+- Тесты: по умолчанию SQLite (**170 passed**, 11 PG skipped); browser e2e
+  `npx playwright test` (**14 passed**); Postgres отдельно:
   `TEST_DATABASE_URL=postgres://chatlens:chatlens@127.0.0.1:5433/chatlens npm run test:pg`
   (11 passed).
 - Volume `chatlens-pg`; старый `chatlens-data` (SQLite) больше не используется.
@@ -166,7 +171,8 @@ fuser -k 3001/tcp
   `enabled=true` и запуска бота пользователем.
 - Вкладка «Правила» доступна по `?tab=rules`; это read-only объяснение на
   русском с фактическими `allowed_domains`, сроком, лимитом, доступом и
-  модерацией доски. Она не загружает listing'и и не требует Telegram auth.
+  модерацией доски. Она не загружает listing'и; метаданные доски запрашиваются
+  с проверкой членства.
 - Администратор меняет белый список ссылок в панели «Белый список ссылок»
   (`PUT /v1/boards/:id/allowed-domains`, `expectedVersion` обязателен). Домены
   можно вставлять как полные `https://...` адреса — сохранится hostname;
@@ -177,6 +183,13 @@ fuser -k 3001/tcp
   тестирования; `1` включает read-only/closed.
 - Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
   WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
+- Discovery досок для общего source: `?chat_id=<id>&topic_id=<id>` в URL,
+  `tgWebAppStartParam` вида `chat:<id>`/`chat_id=<id>`, Telegram `chat` metadata
+  или сохранённый последний source. Одна доступная доска открывается сразу;
+  несколько — показывают нижний лист выбора, последняя использованная подсвечена,
+  но не открывается автоматически. Явный `?board=<id>` всегда главнее; при смене
+  доски сбрасываются фильтры, пагинация, избранное, черновик подписки, billing и
+  admin-toggle. Бот пока не генерирует per-source ссылки автоматически.
 - Mini App открывается через публичный `https://chatlens.specgraph.tech/` и меню-кнопку
   `web_app`; `http://127.0.0.1:5174` Telegram не примет.
 - Vite иногда отдаёт **устаревший CSS** (HMR miss) → перезапустить dev-сервер.

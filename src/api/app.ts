@@ -291,9 +291,35 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return reply.code(201).send({ boardId: board.id, version: board.configVersion });
   });
 
+  app.get("/v1/boards", async (request, reply) => {
+    if (resolveUser(request) === null) {
+      return fail(reply, 401, "unauthorized", "Telegram user id is required");
+    }
+    const query = request.query as Record<string, unknown>;
+    const chatId = typeof query["chat_id"] === "string" ? query["chat_id"].trim() : "";
+    if (!chatId) return fail(reply, 422, "invalid_input", "chat_id is required");
+    const topicRaw = query["topic_id"];
+    const topicId =
+      typeof topicRaw === "string" && topicRaw.trim() !== "" ? topicRaw.trim() : null;
+    const boards = await options.repo.findBoardsByChat(chatId, topicId);
+    const items = [];
+    for (const board of boards) {
+      if ((await ensureMember(request, board)) === null) continue;
+      items.push({
+        id: board.id,
+        name: board.config.name,
+        entity_schema: board.config.entity_schema,
+      });
+    }
+    return { items };
+  });
+
   app.get("/v1/boards/:id", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if ((await ensureMember(request, board)) === null) {
+      return fail(reply, 404, "not_found", "Board not found");
+    }
     return {
       id: board.id,
       name: board.config.name,

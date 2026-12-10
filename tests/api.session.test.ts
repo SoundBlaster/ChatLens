@@ -139,6 +139,20 @@ describe("session + membership access", () => {
     expect(response.statusCode).toBe(401);
   });
 
+  it("returns a non-leaking not-found for an inaccessible direct board", async () => {
+    readStatus = "left";
+    const [board] = await repo.findBoardsByChat("-1001", null);
+    const response = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${board?.id}`,
+      headers: { authorization: `Bearer ${await token()}` },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      error: { code: "not_found", message: "Board not found" },
+    });
+  });
+
   it("rejects an invalid bearer token", async () => {
     const [board] = await repo.findBoardsByChat("-1001", null);
     const response = await app.inject({

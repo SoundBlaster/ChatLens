@@ -82,6 +82,38 @@ describe("billing API", () => {
     expect(response.statusCode).toBe(404);
   });
 
+  it("filters source discovery to boards the caller can access", async () => {
+    const { boardId } = await setup();
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: { config: { ...CONFIG, name: "Inactive board" } },
+    });
+    expect(second.statusCode).toBe(201);
+    await repo.recordPayment({
+      boardId,
+      telegramUserId: "42",
+      amount: 100,
+      currency: "XTR",
+      telegramPaymentChargeId: "discovery-active",
+      providerPaymentChargeId: null,
+      now: NOW,
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/boards?chat_id=-1001",
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items).toEqual([
+      { id: boardId, name: "Jobs", entity_schema: "vacancy_v1" },
+    ]);
+    expect(response.body).not.toContain(second.json().boardId);
+    expect(response.body).not.toContain("-1001");
+  });
+
   it("returns status and a signed invoice to the administrator", async () => {
     const { boardId } = await setup();
     const status = await app.inject({

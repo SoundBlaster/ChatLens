@@ -108,6 +108,7 @@ describe("HTTP API", () => {
       const fetched = await app.inject({
         method: "GET",
         url: `/v1/boards/${created.json().boardId as string}`,
+        headers: { "x-telegram-user-id": "42" },
       });
       expect(fetched.json().entity_schema).toBe(template);
     }
@@ -147,7 +148,11 @@ describe("HTTP API", () => {
     });
     expect(stale.statusCode).toBe(409);
 
-    const fetched = await app.inject({ method: "GET", url: `/v1/boards/${boardId}` });
+    const fetched = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}`,
+      headers: { "x-telegram-user-id": "42" },
+    });
     expect(fetched.json().version).toBe(2);
     expect(fetched.json().name).toBe("Jobs v2");
   });
@@ -164,7 +169,11 @@ describe("HTTP API", () => {
     expect(updated.statusCode).toBe(200);
     expect(updated.json()).toEqual({ version: 2, allowed_domains: ["hh.ru", "avito.ru"] });
 
-    const fetched = await app.inject({ method: "GET", url: `/v1/boards/${boardId}` });
+    const fetched = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}`,
+      headers: { "x-telegram-user-id": "42" },
+    });
     expect(fetched.json()).toMatchObject({
       name: "Jobs",
       version: 2,
@@ -574,6 +583,62 @@ describe("HTTP API", () => {
     expect(first.statusCode).toBe(201);
     expect(second.statusCode).toBe(201);
     expect(first.json().boardId).not.toBe(second.json().boardId);
+  });
+
+  it("discovers every accessible board for a source without leaking private fields", async () => {
+    const first = await createBoard();
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        config: { ...CONFIG, name: "Products", entity_schema: "product_v1" },
+      },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/boards?chat_id=-1001",
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items).toHaveLength(2);
+    expect(response.json().items).toEqual(
+      expect.arrayContaining([
+        { id: first.json().boardId, name: "Jobs", entity_schema: "vacancy_v1" },
+        { id: second.json().boardId, name: "Products", entity_schema: "product_v1" },
+      ]),
+    );
+    expect(response.body).not.toContain("-1001");
+    expect(response.body).not.toContain("secret");
+    expect(response.body).not.toContain("count");
+  });
+
+  it("requires authentication and a source for board discovery", async () => {
+    const anonymous = await app.inject({ method: "GET", url: "/v1/boards?chat_id=-1001" });
+    expect(anonymous.statusCode).toBe(401);
+    const missing = await app.inject({
+      method: "GET",
+      url: "/v1/boards",
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(missing.statusCode).toBe(422);
+  });
+
+  it("hides an unknown or inaccessible direct board link", async () => {
+    const created = await createBoard();
+    const boardId = created.json().boardId as string;
+    const anonymous = await app.inject({ method: "GET", url: `/v1/boards/${boardId}` });
+    expect(anonymous.statusCode).toBe(404);
+    expect(anonymous.json()).toMatchObject({ error: { code: "not_found" } });
+    const missing = await app.inject({
+      method: "GET",
+      url: "/v1/boards/00000000-0000-0000-0000-000000000000",
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(missing.statusCode).toBe(404);
   });
 
   it("rejects invalid and template-incompatible filters", async () => {

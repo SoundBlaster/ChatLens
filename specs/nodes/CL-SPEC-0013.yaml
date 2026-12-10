@@ -2,7 +2,7 @@ id: CL-SPEC-0013
 title: ChatLens — Design System Components
 kind: spec
 created_at: '2026-12-10T00:30:00Z'
-updated_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T20:52:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -54,8 +54,9 @@ acceptance_evidence:
   evidence: '`web/src/App.tsx` renders only an `sr-only` `ChatLens` heading before the main content; it
     no longer renders `.topbar`, `.brandmark`, `.boardCard` or a visible theme button. The persistent
     chrome is `.bottomNav`. The native `SettingsButton` is shown at mount for Bot API 7.0+ clients. The
-    current single-Board e2e flow renders no selector; the multi-Board picker is specified in CL-SPEC-0020
-    and is not implemented yet.'
+    current single-Board e2e flow renders no selector. The shared-source picker in CL-SPEC-0020 renders
+    only when discovery finds several accessible Boards; its bottom-sheet layout reuses `.badge`, `.hint`
+    and the shared focus/touch-target rules.'
 - criterion: The bottom navigation is an equal-width grid on all supported tabs, uses the Telegram content
     safe-area inset and does not overflow at 234px.
   evidence: '`web/src/styles.css` uses `grid-template-columns: repeat(5, minmax(0, 1fr))` and `padding-bottom:

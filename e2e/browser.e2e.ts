@@ -8,12 +8,18 @@ type Template = "product_v1" | "vacancy_v1";
 interface BoardSeed {
   boardId: string;
   name: string;
+  chatId: string;
+}
+
+function uniqueChatId(): string {
+  return `-100${Date.now()}${Math.floor(Math.random() * 1000)}`;
 }
 
 async function createBoard(
   request: APIRequestContext,
   name: string,
   entitySchema: Template,
+  chatId = uniqueChatId(),
 ): Promise<BoardSeed> {
   const response = await request.post("/v1/boards", {
     headers: ADMIN_HEADERS,
@@ -21,7 +27,7 @@ async function createBoard(
       config: {
         schema_version: 1,
         name,
-        source: { chat_id: `-100${Date.now()}${Math.floor(Math.random() * 1000)}`, topic_id: null },
+        source: { chat_id: chatId, topic_id: null },
         access: "members",
         entity_schema: entitySchema,
         allowed_domains: ["example.com"],
@@ -36,7 +42,7 @@ async function createBoard(
   });
   expect(response.ok()).toBeTruthy();
   const body = (await response.json()) as { boardId: string };
-  return { boardId: body.boardId, name };
+  return { boardId: body.boardId, name, chatId };
 }
 
 async function importListing(
@@ -82,6 +88,57 @@ async function openBoard(
   await page.goto(`/?board=${boardId}${suffix}`);
   await expect(page.getByRole("heading", { name: "ChatLens" })).toBeVisible();
   await expect(page.locator(".card, .subscription, .rules, .panel").first()).toBeVisible();
+}
+
+async function openSource(
+  page: Page,
+  chatId: string,
+  lastBoardId?: string,
+  admin = false,
+): Promise<void> {
+  await page.addInitScript(
+    ({ user, board, isAdmin }: { user: string; board?: string; isAdmin: boolean }) => {
+      localStorage.setItem("chatlens.user", user);
+      localStorage.setItem("chatlens.admin", isAdmin ? "1" : "0");
+      localStorage.removeItem("chatlens.source");
+      if (board) localStorage.setItem("chatlens.board", board);
+      else localStorage.removeItem("chatlens.board");
+    },
+    { user: USER_ID, board: lastBoardId, isAdmin: admin },
+  );
+  await page.goto(`/?chat_id=${chatId}`);
+  await expect(page.getByRole("heading", { name: "ChatLens" })).toBeVisible();
+}
+
+async function mockSettingsButton(page: Page): Promise<void> {
+  await page.route("**/telegram-web-app.js", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  await page.addInitScript(() => {
+    const scope = globalThis as unknown as {
+      Telegram?: unknown;
+      __openSettings?: () => void;
+    };
+    scope.Telegram = {
+      WebApp: {
+        colorScheme: "light",
+        ready() {},
+        expand() {},
+        onEvent() {},
+        offEvent() {},
+        setHeaderColor() {},
+        setBottomBarColor() {},
+        SettingsButton: {
+          show() {},
+          hide() {},
+          onClick(callback: () => void) {
+            scope.__openSettings = callback;
+          },
+          offClick() {},
+        },
+      },
+    };
+  });
 }
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -389,4 +446,177 @@ test("persists and deletes an opt-in typed subscription", async ({ page, request
     headers: { "x-telegram-user-id": USER_ID },
   });
   expect(await after.json()).toMatchObject({ items: [] });
+});
+
+test("opens the only accessible board for a source without a picker", async ({
+  page,
+  request,
+}) => {
+  const board = await createBoard(request, "Single source board", "vacancy_v1");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Single source role", company: "Acme" },
+    "single-source",
+  );
+
+  await openSource(page, board.chatId);
+  await expect(page.locator(".picker")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Single source role" })).toBeVisible();
+});
+
+test("requires a choice for a shared source and highlights the last board", async ({
+  page,
+  request,
+}) => {
+  const chatId = uniqueChatId();
+  const first = await createBoard(request, "Shared Vacancy", "vacancy_v1", chatId);
+  const second = await createBoard(request, "Shared Products", "product_v1", chatId);
+  await importListing(
+    request,
+    first.boardId,
+    { title: "Shared vacancy role", company: "Acme" },
+    "shared-vacancy",
+  );
+  await importListing(
+    request,
+    second.boardId,
+    { title: "Shared product", price_amount: 1200, currency: "EUR" },
+    "shared-product",
+  );
+
+  await openSource(page, chatId, first.boardId);
+  await expect(page.getByRole("heading", { name: "Выберите доску" })).toBeVisible();
+  const firstChoice = page.getByRole("button", { name: "Открыть доску Shared Vacancy" });
+  const secondChoice = page.getByRole("button", { name: "Открыть доску Shared Products" });
+  await expect(firstChoice).toHaveClass(/is-last/);
+  await expect(secondChoice).not.toHaveClass(/is-last/);
+  await expect(page.locator("article.card")).toHaveCount(0);
+  await expect(page.getByText("Shared vacancy role")).toHaveCount(0);
+  await expectNoOverflow(page);
+
+  await secondChoice.click();
+  await expect(page.locator(".picker")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Shared product" })).toBeVisible();
+  await expect(page.getByText("Shared vacancy role")).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`board=${second.boardId}`));
+});
+
+test("explicit board links win and unknown links stay hidden", async ({ page, request }) => {
+  const chatId = uniqueChatId();
+  const first = await createBoard(request, "Explicit Vacancy", "vacancy_v1", chatId);
+  const second = await createBoard(request, "Explicit Products", "product_v1", chatId);
+  await importListing(
+    request,
+    first.boardId,
+    { title: "Explicit vacancy role", company: "Acme" },
+    "explicit-vacancy",
+  );
+  await importListing(
+    request,
+    second.boardId,
+    { title: "Explicit product", price_amount: 1200, currency: "EUR" },
+    "explicit-product",
+  );
+
+  await openSource(page, chatId);
+  await page.goto(`/?board=${first.boardId}&chat_id=${chatId}`);
+  await expect(page.locator(".picker")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Explicit vacancy role" })).toBeVisible();
+  await expect(page.getByText("Explicit product")).toHaveCount(0);
+
+  await page.goto(`/?board=00000000-0000-0000-0000-000000000000&chat_id=${chatId}`);
+  await expect(page.locator(".picker")).toHaveCount(0);
+  await expect(page.getByText("Board not found")).toBeVisible();
+});
+
+test("switching boards resets board-scoped filters, favorites and admin state", async ({
+  page,
+  request,
+}) => {
+  const chatId = uniqueChatId();
+  const first = await createBoard(request, "Switch Vacancy", "vacancy_v1", chatId);
+  const second = await createBoard(request, "Switch Products", "product_v1", chatId);
+  await importListing(
+    request,
+    first.boardId,
+    { title: "Switch vacancy role", company: "Alpha" },
+    "switch-vacancy",
+  );
+  await importListing(
+    request,
+    second.boardId,
+    { title: "Switch product", price_amount: 1200, currency: "EUR" },
+    "switch-product",
+  );
+
+  await mockSettingsButton(page);
+  await openSource(page, chatId);
+  await page.getByRole("button", { name: "Открыть доску Switch Vacancy" }).click();
+  await expect(page.getByRole("heading", { name: "Switch vacancy role" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Фильтры" }).click();
+  await page.getByLabel("Компания").fill("Alpha");
+  await page.getByRole("button", { name: "Применить" }).click();
+  await page.getByRole("button", { name: "Добавить в избранное" }).click();
+  await page.getByRole("button", { name: "Избранное" }).click();
+  await expect(page.getByRole("heading", { name: "Switch vacancy role" })).toBeVisible();
+
+  await page.evaluate(() => {
+    (globalThis as unknown as { __openSettings?: () => void }).__openSettings?.();
+  });
+  await page.getByRole("checkbox", { name: "Администратор" }).check();
+  await page.getByRole("button", { name: "Выбрать другую" }).click();
+  await page.getByRole("button", { name: "Открыть доску Switch Products" }).click();
+
+  await expect(page.getByText("Пусто.")).toBeVisible();
+  await expect(page.getByText("Switch vacancy role")).toHaveCount(0);
+  await page.getByRole("button", { name: "Каталог" }).click();
+  await expect(page.getByRole("heading", { name: "Switch product" })).toBeVisible();
+  await expect(page.getByLabel("Поиск")).toHaveValue("");
+  await page.getByRole("button", { name: "Фильтры" }).click();
+  await expect(page.getByLabel("Категория")).toHaveValue("");
+
+  await page.evaluate(() => {
+    (globalThis as unknown as { __openSettings?: () => void }).__openSettings?.();
+  });
+  await expect(page.getByRole("checkbox", { name: "Администратор" })).not.toBeChecked();
+});
+
+test("picker wraps long board names and keeps touch targets at narrow widths", async ({
+  page,
+  request,
+}) => {
+  const chatId = uniqueChatId();
+  await createBoard(
+    request,
+    "Очень длинное название вакансий для проверки переноса",
+    "vacancy_v1",
+    chatId,
+  );
+  await createBoard(
+    request,
+    "Очень длинное название товаров для проверки переноса",
+    "product_v1",
+    chatId,
+  );
+
+  await openSource(page, chatId);
+  await expect(page.getByRole("heading", { name: "Выберите доску" })).toBeVisible();
+  for (const width of [234, 312]) {
+    await page.setViewportSize({ width, height: 900 });
+    const boxes = await page.locator(".boardChoice").evaluateAll((elements) =>
+      elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, height: rect.height };
+      }),
+    );
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      expect(box.height, `touch target at ${width}px`).toBeGreaterThanOrEqual(44);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+    }
+  }
+  await expectNoOverflow(page);
 });

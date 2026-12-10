@@ -1,5 +1,11 @@
 export type Template = "product_v1" | "vacancy_v1";
 
+export interface BoardSummary {
+  id: string;
+  name: string;
+  entity_schema: Template;
+}
+
 export interface BoardInfo {
   id: string;
   name: string;

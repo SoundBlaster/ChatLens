@@ -2,9 +2,9 @@ id: CL-SPEC-0020
 title: ChatLens — Mini App Board Selection for Shared Sources
 kind: spec
 created_at: '2026-12-10T09:30:00Z'
-updated_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T20:52:00Z'
 status: specified
-maturity: 0.5
+maturity: 0.8
 depends_on: []
 refines:
 - CL-SPEC-0003
@@ -39,30 +39,38 @@ acceptance:
 acceptance_evidence:
 - criterion: The server returns an authenticated Board discovery result containing only Boards the caller
     can access, with Board id, name and Template, and without chat ids, secrets or record counts.
-  evidence: Specified only. No Board discovery endpoint exists yet; the Mini App currently reads one Board
-    by `?board=<id>` or `chatlens.board` and GET /v1/boards/:id returns public Board metadata.
+  evidence: tests/api.test.ts `discovers every accessible board for a source without leaking private fields`
+    checks the id/name/entity_schema payload and absence of chat ids, secrets and counts; tests/api.billing.test.ts
+    `filters source discovery to boards the caller can access` checks that an unpaid Board is omitted
+    when enforcement is active.
 - criterion: A launch that resolves to exactly one accessible Board opens that Board without a picker.
-  evidence: 'Current behavior satisfies the single-Board case: App.tsx reads `?board`, then localStorage,
-    then VITE_DEFAULT_BOARD, and renders no picker. Multi-Board discovery is pending.'
+  evidence: e2e/browser.e2e.ts `opens the only accessible board for a source without a picker` launches
+    with `?chat_id=`, resolves one Board and asserts no `.picker`.
 - criterion: A launch that resolves to multiple accessible Boards shows a picker instead of silently choosing
     one; the last used Board may be highlighted but not opened without a choice.
-  evidence: Specified only. The current localStorage fallback can open the last Board without a picker;
-    multi-Board launch is not implemented.
+  evidence: e2e/browser.e2e.ts `requires a choice for a shared source and highlights the last board` opens
+    two Boards on one source, asserts the last used Board is marked `is-last`, and confirms no card is
+    rendered before a choice.
 - criterion: Choosing a Board stores its id, reloads catalog, favorites, subscriptions and rules for that
     Board, and does not carry data or filters from the previous Board.
-  evidence: Specified only. Existing tab loaders are Board-scoped once `boardId` changes, but no picker
-    drives the change and the switching isolation test is pending.
+  evidence: e2e/browser.e2e.ts `switching boards resets board-scoped filters, favorites and admin state`
+    changes the Board through the picker, reloads the new catalog, clears the search/filter draft and
+    shows the new Board's empty favorites instead of the previous Board's card.
 - criterion: An explicit `?board=<id>` link remains authoritative when the caller can access that Board;
     an unknown or inaccessible Board returns the normal non-leaking error.
-  evidence: Current App.tsx gives `?board` precedence over localStorage. Access errors reuse the existing
-    API envelope; the explicit inaccessible/deep-link test is pending.
+  evidence: e2e/browser.e2e.ts `explicit board links win and unknown links stay hidden` skips the picker
+    for an accessible deep link and shows `Board not found` for an unknown id; tests/api.session.test.ts
+    `returns a non-leaking not-found for an inaccessible direct board` covers the server-side membership
+    failure.
 - criterion: The picker renders without horizontal overflow at 234, 312, 375 and 768 pixels, wraps Board
     names and keeps at least 44x44px touch targets.
-  evidence: Specified only. Playwright already checks these widths for existing screens; picker coverage
-    is pending.
+  evidence: e2e/browser.e2e.ts `picker wraps long board names and keeps touch targets at narrow widths`
+    checks 234/312px button bounds and >=44px height, then reuses the 234/312/375/768 overflow assertion.
+    Fallback Playwright screenshots at the same widths were inspected because Docker is unavailable.
 - criterion: Switching Boards leaves administrator, billing and filter state scoped to the selected Board.
-  evidence: Specified only. The current admin flag is client-local and billing/filter state is board-scoped
-    by API; the multi-Board e2e isolation test is pending.
+  evidence: e2e/browser.e2e.ts `switching boards resets board-scoped filters, favorites and admin state`
+    enables the Administrator toggle, switches Boards, and asserts the toggle resets while the previous
+    Board's filter, favorite and card state are gone.
 specification:
   objective: Let a Member choose among several Boards that share one Telegram launch context without merging
     tenant state or silently opening the wrong Board.
@@ -140,6 +148,4 @@ specification:
     - Then only the accessible Board is returned
     - And no chat id, secret or count is exposed
   open_questions:
-  - Whether the picker should be a bottom sheet, a full screen or an inline list is not decided.
-  - Whether discovery should group Boards by chat/topic or by Template is not decided.
   - Whether Administrators should create and bind Boards from the Mini App is deferred beyond this spec.

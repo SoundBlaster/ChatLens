@@ -5,6 +5,7 @@ import Rules from "./Rules";
 import type {
   BillingStatus,
   BoardInfo,
+  BoardSummary,
   InvoiceResponse,
   Listing,
   ListingsPage,
@@ -17,6 +18,10 @@ declare global {
     Telegram?: {
       WebApp?: {
         initData?: string;
+        initDataUnsafe?: {
+          chat?: { id: number };
+          start_param?: string;
+        };
         ready?: () => void;
         expand?: () => void;
         openLink?: (url: string) => void;
@@ -249,6 +254,81 @@ function parseDomains(value: string): string[] {
     .filter((domain) => domain !== "");
 }
 
+interface SourceContext {
+  chatId: string;
+  topicId: string | null;
+}
+
+function normalizedTopic(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+function parseSourceParam(raw: string | null | undefined): SourceContext | null {
+  if (!raw) return null;
+  const value = raw.trim();
+  if (value.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(value) as { chat_id?: unknown; chat?: unknown; topic_id?: unknown };
+      const chat = parsed.chat_id ?? parsed.chat;
+      if (typeof chat === "string" || typeof chat === "number") {
+        return {
+          chatId: String(chat),
+          topicId:
+            typeof parsed.topic_id === "string" || typeof parsed.topic_id === "number"
+              ? String(parsed.topic_id)
+              : null,
+        };
+      }
+    } catch {
+      // fall through to query-string parsing
+    }
+  }
+  const params = new URLSearchParams(value);
+  const chat = params.get("chat_id") ?? params.get("chat");
+  if (chat) return { chatId: chat, topicId: normalizedTopic(params.get("topic_id")) };
+  if (value.startsWith("chat:")) {
+    const [, chatId, topicId] = value.split(":");
+    if (chatId) return { chatId, topicId: normalizedTopic(topicId) };
+  }
+  return null;
+}
+
+function readSourceContext(query: URLSearchParams): SourceContext | null {
+  const queryChat = query.get("chat_id") ?? query.get("chat");
+  if (queryChat) {
+    return { chatId: queryChat, topicId: normalizedTopic(query.get("topic_id")) };
+  }
+  const startParam =
+    query.get("tgWebAppStartParam") ?? window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+  const fromStart = parseSourceParam(startParam);
+  if (fromStart) return fromStart;
+  const chat = window.Telegram?.WebApp?.initDataUnsafe?.chat;
+  if (chat && typeof chat.id === "number") {
+    return { chatId: String(chat.id), topicId: null };
+  }
+  const saved = localStorage.getItem("chatlens.source");
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved) as { chatId?: unknown; topicId?: unknown };
+      if (typeof parsed.chatId === "string" && parsed.chatId !== "") {
+        return {
+          chatId: parsed.chatId,
+          topicId: typeof parsed.topicId === "string" ? parsed.topicId : null,
+        };
+      }
+    } catch {
+      // ignore invalid stored source
+    }
+  }
+  return null;
+}
+
+function templateTitle(template: Template): string {
+  return template === "product_v1" ? "Товары" : "Вакансии";
+}
+
 function ListingCard({
   item,
   template,
@@ -330,9 +410,21 @@ function ListingCard({
 export default function App(): JSX.Element {
   const query = new URLSearchParams(window.location.search);
   const defaultBoard = (import.meta.env.VITE_DEFAULT_BOARD as string | undefined) ?? "";
-  const [boardId, setBoardId] = useState(
-    () => query.get("board") ?? localStorage.getItem("chatlens.board") ?? defaultBoard,
+  const explicitBoard = query.get("board");
+  const [sourceContext] = useState<SourceContext | null>(() =>
+    readSourceContext(new URLSearchParams(window.location.search)),
   );
+  const [boardId, setBoardId] = useState(
+    () =>
+      explicitBoard ??
+      (sourceContext ? "" : (localStorage.getItem("chatlens.board") ?? defaultBoard)),
+  );
+  const [lastBoardId, setLastBoardId] = useState(
+    () => localStorage.getItem("chatlens.board") ?? defaultBoard,
+  );
+  const [discoveredBoards, setDiscoveredBoards] = useState<BoardSummary[] | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [boardDraft, setBoardDraft] = useState(boardId);
   const [userId, setUserId] = useState(() => localStorage.getItem("chatlens.user") ?? "42");
   const [admin, setAdmin] = useState(
@@ -385,6 +477,10 @@ export default function App(): JSX.Element {
   useEffect(() => {
     localStorage.setItem("chatlens.admin", admin ? "1" : "0");
   }, [admin]);
+  useEffect(() => {
+    if (!sourceContext) return;
+    localStorage.setItem("chatlens.source", JSON.stringify(sourceContext));
+  }, [sourceContext]);
   useEffect(() => {
     const webApp = window.Telegram?.WebApp;
     const apply = (): void => {
@@ -469,11 +565,15 @@ export default function App(): JSX.Element {
       setBoard(null);
       return;
     }
+    if (!authReady || authFailed) return;
     let cancelled = false;
-    void api<BoardInfo>(`/v1/boards/${boardId}`)
+    void api<BoardInfo>(`/v1/boards/${boardId}`, {
+      headers: authHeaders(userId, admin, token),
+    })
       .then((info) => {
         if (!cancelled) {
           setBoard(info);
+          setBoardDraft(info.id);
           setError(null);
         }
       })
@@ -486,7 +586,50 @@ export default function App(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [boardId]);
+  }, [boardId, userId, admin, token, authReady, authFailed]);
+
+  useEffect(() => {
+    if (!authReady || authFailed || boardId || !sourceContext) return;
+    let cancelled = false;
+    setDiscoveryLoading(true);
+    setError(null);
+    const params = new URLSearchParams({ chat_id: sourceContext.chatId });
+    if (sourceContext.topicId) params.set("topic_id", sourceContext.topicId);
+    void api<{ items: BoardSummary[] }>(`/v1/boards?${params.toString()}`, {
+      headers: authHeaders(userId, false, token),
+    })
+      .then((result) => {
+        if (cancelled) return;
+        setDiscoveredBoards(result.items);
+        if (result.items.length === 0) {
+          setPickerOpen(false);
+          setError("Нет доступных досок для этого чата");
+          return;
+        }
+        if (result.items.length === 1) {
+          const only = result.items[0]!;
+          setPickerOpen(false);
+          setBoardId(only.id);
+          setBoardDraft(only.id);
+          setLastBoardId(only.id);
+          localStorage.setItem("chatlens.board", only.id);
+          return;
+        }
+        setPickerOpen(true);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setPickerOpen(false);
+          setError(cause instanceof Error ? cause.message : "Не удалось получить список досок");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDiscoveryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, authFailed, boardId, sourceContext, userId, token]);
 
   useEffect(() => {
     setDomainDraft(board?.allowed_domains.join("\n") ?? "");
@@ -681,14 +824,54 @@ export default function App(): JSX.Element {
     };
   }, [boardId, tab, userId, admin, token, authReady, authFailed]);
 
-  function openBoard(): void {
-    const next = boardDraft.trim();
+  function selectBoard(
+    next: string,
+    options: { resetAdmin?: boolean; clearSource?: boolean } = {},
+  ): void {
     setBoardId(next);
+    setBoardDraft(next);
+    setBoard(null);
+    setQ("");
+    setFilters({});
+    setShowFilters(false);
+    setItems([]);
+    setFavoriteIds(new Set());
+    setNextCursor(null);
+    setSubscription(null);
+    setSubFilters({});
+    setSubEnabled(false);
+    setSubNotice(null);
+    setBilling(null);
+    setBillingNotice(null);
+    setDomainDraft("");
+    setError(null);
+    setLoading(false);
+    setSubLoading(false);
+    setBillingLoading(false);
+    setPickerOpen(false);
+    setSettingsOpen(false);
+    if (next) {
+      localStorage.setItem("chatlens.board", next);
+      setLastBoardId(next);
+    }
+    if (options.resetAdmin) setAdmin(false);
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("board", next);
     else url.searchParams.delete("board");
+    if (options.clearSource !== false) {
+      url.searchParams.delete("chat_id");
+      url.searchParams.delete("chat");
+      url.searchParams.delete("topic_id");
+    }
     window.history.replaceState(null, "", url);
-    setSettingsOpen(false);
+  }
+
+  function chooseBoard(next: string): void {
+    selectBoard(next, { resetAdmin: true, clearSource: true });
+  }
+
+  function openBoard(): void {
+    selectBoard(boardDraft.trim(), { resetAdmin: false, clearSource: false });
   }
 
   async function moderate(item: Listing, action: "hide" | "approve"): Promise<void> {
@@ -1035,8 +1218,11 @@ export default function App(): JSX.Element {
 
         {tab === "rules" && board ? <Rules board={board} /> : null}
 
+        {discoveryLoading ? <p className="notice">Ищем доступные доски…</p> : null}
         {error ? <p className="notice notice--error">{error}</p> : null}
-        {!boardId ? <p className="notice">Открой Mini App из Telegram или добавь ?board=&lt;id&gt;.</p> : null}
+        {!boardId && !sourceContext && !discoveryLoading ? (
+          <p className="notice">Открой Mini App из Telegram или добавь ?board=&lt;id&gt;.</p>
+        ) : null}
         {loading ? <p className="notice">Загрузка…</p> : null}
 
         {tab !== "subscriptions" && tab !== "rules" ? (
@@ -1080,24 +1266,67 @@ export default function App(): JSX.Element {
         ) : null}
       </div>
 
-      <nav className="bottomNav" aria-label="Разделы">
-        {(["catalog", "favorites", "mine", "subscriptions", "rules"] as const).map((value) => {
-          const meta = TAB_META[value];
-          return (
-            <button
-              key={value}
-              type="button"
-              className={tab === value ? "navItem is-active" : "navItem"}
-              aria-label={meta.label}
-              aria-current={tab === value ? "page" : undefined}
-              onClick={() => setTab(value)}
-            >
-              <Icon name={meta.icon} />
-              <span className="navItem__label">{meta.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {!pickerOpen ? (
+        <nav className="bottomNav" aria-label="Разделы">
+          {(["catalog", "favorites", "mine", "subscriptions", "rules"] as const).map((value) => {
+            const meta = TAB_META[value];
+            return (
+              <button
+                key={value}
+                type="button"
+                className={tab === value ? "navItem is-active" : "navItem"}
+                aria-label={meta.label}
+                aria-current={tab === value ? "page" : undefined}
+                onClick={() => setTab(value)}
+              >
+                <Icon name={meta.icon} />
+                <span className="navItem__label">{meta.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      {pickerOpen && discoveredBoards ? (
+        <div className="pickerBackdrop">
+          <section
+            className="picker"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pickerTitle"
+          >
+            <div>
+              <h2 id="pickerTitle">Выберите доску</h2>
+              <p className="hint">
+                В этом чате несколько досок. Данные, фильтры и подписки между ними не смешиваются.
+              </p>
+            </div>
+            <div className="picker__list">
+              {discoveredBoards.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={
+                    item.id === lastBoardId ? "boardChoice is-last" : "boardChoice"
+                  }
+                  aria-label={`Открыть доску ${item.name}`}
+                  onClick={() => chooseBoard(item.id)}
+                >
+                  <span className="boardChoice__main">
+                    <b>{item.name}</b>
+                    <small>{templateTitle(item.entity_schema)}</small>
+                  </span>
+                  {item.id === lastBoardId ? (
+                    <span className="badge badge--active">Последняя</span>
+                  ) : (
+                    <Icon name="chevron" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : null}
 
       {settingsOpen ? (
         <div
@@ -1160,6 +1389,22 @@ export default function App(): JSX.Element {
                 ))}
               </div>
             </div>
+            {discoveredBoards && discoveredBoards.length > 1 ? (
+              <div className="settingsGroup">
+                <h3>Доска</h3>
+                <p className="hint">{board?.name ?? "Доска не выбрана"}</p>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setPickerOpen(true);
+                  }}
+                >
+                  Выбрать другую
+                </button>
+              </div>
+            ) : null}
             <div className="settingsGroup">
               <h3>Администрирование</h3>
               <p className="hint">
