@@ -752,7 +752,10 @@ code {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
-  padding: 8px 4px calc(16px + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 8px max(6px, var(--tg-safe-area-inset-right, 0px))
+    calc(24px + max(var(--tg-safe-area-inset-bottom, 0px),
+          var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))))
+    max(6px, var(--tg-safe-area-inset-left, 0px));
   border-top: 1px solid var(--line);
   background: var(--surface);
 }

@@ -30,7 +30,7 @@ acceptance:
 - The Mini App renders without horizontal overflow at 234, 312, 375 and 768 pixels, and the 234px layout
   keeps amount text unbroken and controls usable.
 - The bottom navigation remains pinned to the viewport bottom on short and long pages, uses the Telegram
-  content safe-area inset and does not obscure the last card.
+  physical and content safe-area insets and does not obscure the last card.
 - The theme follows the Telegram color scheme by default, can be overridden to auto/light/dark from the
   Settings sheet, applies to the full viewport and uses semantic tokens instead of light-only component
   colors.
@@ -47,10 +47,12 @@ acceptance_evidence:
     the catalog, «Мои», «Правила» and the settings sheet. The filter-to-search gap is 10px at 234px and
     the search input computes to 16px.
 - criterion: The bottom navigation remains pinned to the viewport bottom on short and long pages, uses
-    the Telegram content safe-area inset and does not obscure the last card.
+    the Telegram physical and content safe-area insets and does not obscure the last card.
   evidence: '`.app` is a `100dvh` flex column, `.app__main` flexes and `.bottomNav` is sticky at the bottom.
-    Its padding keeps a 16px base inset plus `--tg-content-safe-area-inset-bottom` with an `env(safe-area-inset-bottom)`
-    fallback. Screenshots at 234 and 312 show the last card above the nav at scroll end.'
+    Its padding keeps a 24px base inset plus the larger of `--tg-safe-area-inset-bottom` and `--tg-content-safe-area-inset-bottom`,
+    with `env(safe-area-inset-bottom)` fallback; left and right padding also respect the physical side
+    insets. A simulated 34px bottom + 12px side inset produced 58px bottom padding at 234/312/375 with
+    zero overflow. Screenshots show the last card above the nav at scroll end.'
 - criterion: The theme follows the Telegram color scheme by default, can be overridden to auto/light/dark
     from the Settings sheet, applies to the full viewport and uses semantic tokens instead of light-only
     component colors.

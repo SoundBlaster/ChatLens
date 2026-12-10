@@ -187,7 +187,7 @@ favorites and the lower tab bar and was deployed on 2026-12-10.
   removed; catalog title is template-driven («Вакансии»/«Товары»); inputs are
   16px to avoid iOS zoom; search uses `type=search`, `inputMode=search` and
   `enterKeyHint=search`; search/filters have a 10px gap; bottom nav and settings
-  sheet use Telegram content safe-area insets; billing is only on «Мои», the
+  sheet use Telegram safe-area insets; billing is only on «Мои», the
   link allowlist only on «Правила». Screenshots at 234/312/375/768:
   `/tmp/chatlens-fix-shots`; no horizontal overflow, filter gap 10px, search
   font 16px, dark theme resolved at 312, and the `?debug=1` settings sheet with
@@ -195,15 +195,18 @@ favorites and the lower tab bar and was deployed on 2026-12-10.
   (155 passed / 11 skipped), `npm run build:web`, `npx playwright test`
   (7 passed). `CL-SPEC-0012..0014` were then updated to `specified`, and their
   scenario sidecars were regenerated after canonical YAML formatting.
-- Card favorite and nav spacing pass (2026-12-10): every listing card has a
+- Card favorite and tabbar safe-area pass (2026-12-10): every listing card has a
   44x44px bookmark control that toggles `PUT/DELETE /favorites/:listingId`, uses
   `aria-pressed` and fills the bookmark when active; the «Избранное» tab reflects
-  the change immediately. The bottom navigation keeps a 16px base inset plus the
-  Telegram safe-area inset. Browser e2e now covers add, open «Избранное» and
-  remove. Screenshots at 234/312/375/768 remain overflow-free; `npm run typecheck`,
-  `npm test` (155 passed / 11 skipped), `npm run build:web`, `npx playwright test`
-  (8 passed). `CL-SPEC-0013` now includes the favorite control and a sixth
-  component scenario; sidecars were regenerated.
+  the change immediately. The bottom navigation keeps a 24px base inset plus the
+  larger of the Telegram physical and content safe-area insets, and respects the
+  left/right physical insets. A simulated 34px bottom + 12px side inset produced
+  58px bottom padding at 234/312/375 with zero overflow. Browser e2e now covers
+  add, open «Избранное» and remove. `npm run typecheck`, `npm test` (155 passed /
+  11 skipped), `npm run build:web`, `npx playwright test` (8 passed).
+  `CL-SPEC-0013` includes the favorite control and a sixth component scenario;
+  `CL-SPEC-0014` records the physical/content safe-area rule; sidecars were
+  regenerated.
 - Browser e2e: `e2e/browser.e2e.ts` + `playwright.config.ts` starts a SQLite API
   and Vite, then verifies both templates, unknown-field suppression, cross-board
   isolation, clean catalog without old header/debug/admin panels, opt-in
