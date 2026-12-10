@@ -180,11 +180,12 @@ describe("HTTP API", () => {
         records: [
           { messageId: "not-a-number", sourceDate: "2026-06-01T11:00:00Z", urls: ["https://example.com/x"] },
           { messageId: 20, sourceDate: "not-a-date", urls: ["https://example.com/y"] },
+          { messageId: 21, sourceDate: "2026-06-01T11:00:00Z" },
         ],
       },
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ read: 2, published: 0, errors: 2 });
+    expect(response.json()).toMatchObject({ read: 3, published: 0, errors: 3 });
   });
 
   it("exports a versioned bundle without secrets", async () => {
@@ -364,6 +365,70 @@ describe("HTTP API", () => {
     });
     expect(second.json().duplicates).toBeGreaterThanOrEqual(1);
     expect(second.json().published).toBe(0);
+  });
+
+  it("does not spend quota or enqueue notifications for expired history", async () => {
+    const board = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        config: {
+          ...CONFIG,
+          publication: { ...CONFIG.publication, max_active_per_author: 1 },
+        },
+      },
+    });
+    const boardId = board.json().boardId as string;
+    await app.inject({
+      method: "POST",
+      url: "/v1/telegram/webhook/bot",
+      headers: { "x-telegram-bot-api-secret-token": "test-secret" },
+      payload: update(),
+    });
+    const imported = await app.inject({
+      method: "POST",
+      url: `/v1/boards/${boardId}/import`,
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        records: [
+          { messageId: 50, sourceDate: "2020-01-01T00:00:00Z", authorId: 42, urls: ["https://example.com/old"] },
+        ],
+      },
+    });
+    expect(imported.json()).toMatchObject({ published: 0, expired: 1 });
+
+    const listings = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(listings.json().items).toHaveLength(1);
+    expect(listings.json().items[0].canonicalUrl).toBe("https://example.com/item");
+    expect(await repo.leaseNotification(NOW, 1_000)).toBeNull();
+  });
+
+  it("imports records without an author as pending quarantine", async () => {
+    const board = await createBoard();
+    const boardId = board.json().boardId as string;
+    const imported = await app.inject({
+      method: "POST",
+      url: `/v1/boards/${boardId}/import`,
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        records: [
+          {
+            messageId: 60,
+            sourceDate: new Date(NOW.getTime() - 60_000).toISOString(),
+            urls: ["https://example.com/anonymous"],
+          },
+        ],
+      },
+    });
+    expect(imported.json()).toMatchObject({ published: 1 });
+    const rows = await repo.listOccurrences(boardId, "-1001", 60);
+    expect(rows[0]?.authorKey).toBeNull();
+    expect(rows[0]?.visibility).toBe("pending");
   });
 
   it("supports favorites scoped to the board", async () => {

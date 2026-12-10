@@ -32,6 +32,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | prod circular close deploy (2026-12-10) | commit `82a36e5`; 44px circular sheet close; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-Ce3-SAaL.css` + `index-DiRxA-3w.js`; public URL 200 |
 | prod centered close-icon deploy (2026-12-10) | commit `b3f6371`; SVG cross centered at `0/0` offset; api/web rebuilt; `/health/ready` 200 `postgres`; public assets `index-CQ9asBsC.css` + `index-B_d7q9Mm.js`; public URL 200 |
 | spec canonicalization + evidence audit (2026-12-10) | 14/14 specs canonical, lint 0 issues; 14/14 sidecars match YAML SHA-256 and scenario IDs; fixed `CL-SPEC-0006` missing evidence/stale sidecar and `CL-SPEC-0013` criterion mismatch; semantic validation clean except the root `outputs` glob; atomicity gate still flags 9 nodes with >5 criteria |
+| import evidence + partial-record guard (2026-12-10) | `src/services/import.ts` rejects partial/non-string records before reading; tests cover expired history quota/no notification and anonymous quarantine; `CL-SPEC-0005`/`CL-SPEC-0009` have evidence for every criterion (0009 keeps fresh-Compose and full Telegram smoke pending); lint 14/14, sidecars 14/14 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -57,7 +58,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 156 default SQLite/unit/API tests across 23 executed files; plus
+Test breakdown: 158 default SQLite/unit/API tests across 23 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
 against the local `postgres:16-alpine`). Playwright browser e2e is 8 passed.
 
@@ -186,6 +187,16 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Import evidence and partial-record guard (2026-12-10): `src/services/import.ts`
+  now treats missing `urls`, non-string URLs and invalid author fields as
+  per-record errors instead of throwing, so a partial export returns counters
+  and leaves the Board intact. `tests/api.test.ts` covers malformed plus partial
+  records, expired history in a one-slot Board (no quota spend, no notification)
+  and anonymous import as `pending`. `CL-SPEC-0005` and `CL-SPEC-0009` now have
+  evidence entries for every acceptance criterion; `CL-SPEC-0009` marks the
+  fresh-Compose PRD flow and full real-Telegram smoke as pending rather than
+  passing. Commands: `npm run typecheck`, `npm test` (**158 passed / 11 skipped**),
+  `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
 - Mini App redesign: `web/src/App.tsx` and `web/src/styles.css` now use the
   prototype's visual language: light/dark semantic tokens, 440px Telegram column,
   sticky bottom navigation, compact search + filter panel, redesigned listing
@@ -291,8 +302,10 @@ choice, not an open acceptance criterion.
 Next:
 1. Add rate limiting/CSRF, then decide whether to enable `BILLING_ENFORCE=1`.
 2. Run a live refund smoke only with operator approval.
-3. Clean up remaining graph evidence gaps (`CL-SPEC-0005`, `CL-SPEC-0009`) and
-   decide whether to split the 9 nodes above the 5-criterion atomicity gate.
+3. Keep the 9 nodes above the 5-criterion atomicity gate as-is for now
+   (operator decision, 2026-12-10); revisit only if graph tooling requires it.
+   When Docker and operator approval are available, run a fresh Compose install
+   plus the full real-Telegram acceptance smoke.
 4. Recurring Stars subscriptions/cancellation remain out of MVP scope.
 
 See `BLOCKERS.md` for the authoritative open-blocker list and `docs/OPERATIONS.md`
@@ -309,15 +322,18 @@ for operations.
   smoke-checked manually.
 - Real Telegram notification delivery is confirmed by the operator, including a
   quoted title; message exactly-once remains an API limitation.
-- `CL-SPEC-0006` is repaired: its two missing evidence entries are filled, the
-  manual-hide criterion has a storage regression test and its sidecar matches.
-  `CL-SPEC-0005` still lacks expired-history/no-notification evidence and
-  `CL-SPEC-0009` still lacks fresh-Compose/self-hosted/real-Telegram evidence.
+- `CL-SPEC-0005` now has evidence for every criterion, but the Telegram Desktop
+  browser parser is still pending; the current fixture is the batch-API record
+  shape, not a desktop JSON file.
+- `CL-SPEC-0009` now has evidence for every criterion, but the fresh-Compose PRD
+  flow and the full real-Telegram acceptance smoke remain explicitly pending
+  (Docker socket unavailable; no full smoke approval). Its self-hosted-start,
+  export/import and idempotency criteria are evidenced.
 - The semantic validator does not expand the root `CL-SPEC-0001` output glob
   `specs/nodes/*.yaml`; this is a tooling limitation, not a missing file.
 - The atomicity gate flags `CL-SPEC-0002/0003/0004/0006/0007/0008/0012/0013/0014`
-  for 6-12 acceptance criteria each; splitting them is a scope decision and was
-  not done in this pass.
+  for 6-12 acceptance criteria each. Operator decision on 2026-12-10: do not
+  split them for now; revisit only if graph tooling requires it.
 
 ## Intentional product limits
 

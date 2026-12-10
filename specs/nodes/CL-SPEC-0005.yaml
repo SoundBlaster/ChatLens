@@ -28,19 +28,25 @@ acceptance:
 - An unknown Author is not attributed to a fabricated user and is quarantined when quota applies.
 acceptance_evidence:
 - criterion: A supported export fixture imports with accurate counters.
-  evidence: tests/api.test.ts `imports idempotently and skips expired history` asserts counters read=2,
-    published=1, expired=1 for a record fixture. The fixture is the API record form, not a Telegram Desktop
-    JSON export; a desktop parser is still pending (STATUS).
+  evidence: tests/api.test.ts `imports idempotently and skips expired history` sends the supported ImportRecord
+    fixture and asserts read=2, published=1, expired=1. The fixture is the batch-API record form used
+    by the browser parser, not a Telegram Desktop JSON file; the desktop parser remains pending.
+- criterion: Malformed and partial exports are reported without corrupting the Board.
+  evidence: tests/api.test.ts `reports malformed import records without publishing them` now sends a non-numeric
+    messageId, an invalid date and a partial record with no urls, and asserts read=3, published=0, errors=3;
+    the valid Board state is unchanged. `src/services/import.ts` rejects malformed record shapes before
+    reading fields.
 - criterion: A repeated import is idempotent.
   evidence: tests/api.test.ts `imports idempotently and skips expired history` shows the second import
     publishes 0 and reports duplicates.
+- criterion: Legacy entries that are already expired do not consume quota and produce no Notification.
+  evidence: tests/api.test.ts `does not spend quota or enqueue notifications for expired history` imports
+    an expired record into a one-active-slot Board, keeps the live Listing and finds no notification job.
+    History import never calls the notification enqueue path.
 - criterion: An unknown Author is not attributed to a fabricated user and is quarantined when quota applies.
-  evidence: tests/ingestion.process.test.ts `quarantines unknown authors as pending` shows a missing from-user
-    yields a null author_key and pending visibility, so no fabricated user is stored.
-- criterion: Malformed and partial exports are reported without corrupting the Board.
-  evidence: tests/api.test.ts `reports malformed import records without publishing them` sends a non-numeric
-    messageId and an invalid date and asserts read=2, published=0, errors=2. This covers malformed records;
-    a separate partial-export fixture is not implemented yet.
+  evidence: tests/api.test.ts `imports records without an author as pending quarantine` imports without
+    authorId and asserts a null author key plus `pending` visibility; tests/ingestion.process.test.ts
+    `quarantines unknown authors as pending` covers the same rule for live ingestion.
 specification:
   objective: Import existing history from a Telegram Desktop JSON export through a browser-side parser
     and an idempotent batch API, using the same Publication pipeline as live ingestion.

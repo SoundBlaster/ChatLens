@@ -28,14 +28,29 @@ acceptance:
 - A self-hosted deployment starts after token, HTTPS and secret configuration.
 - A real Telegram smoke test stays pending until operator credentials and approval exist.
 acceptance_evidence:
+- criterion: A fresh Compose installation runs the complete PRD acceptance flow.
+  evidence: Pending, not claimed. Docker is unavailable to this user (socket permission denied), so no
+    fresh Compose installation was run in this pass. STATUS records an earlier `docker compose up -d --build`
+    smoke covering db health, Board creation, webhook ingestion, listings and export/import; it did not
+    cover the complete PRD UI/billing/notification flow.
 - criterion: Export/import is versioned and excludes sessions, secrets and payment data.
   evidence: tests/api.test.ts `exports a versioned bundle without secrets` asserts bundle_schema_version
     1 and that the board secret never appears in the response; `imports an exported bundle idempotently
     into another board` accepts that bundle via POST /v1/boards/:id/import-bundle. Session and payment
     data are not part of the bundle shape.
 - criterion: A repeated import does not duplicate identical records.
-  evidence: 'tests/api.test.ts `imports an exported bundle idempotently into another board` imports the
-    same bundle twice: the second call reports imported 0 and skipped 1.'
+  evidence: tests/api.test.ts `imports an exported bundle idempotently into another board` imports the
+    same bundle twice; the second call reports imported 0 and skipped 1.
+- criterion: A self-hosted deployment starts after token, HTTPS and secret configuration.
+  evidence: The production self-hosted compose deployment on Timeweb runs `docker-compose.prod.yml` with
+    `TELEGRAM_FAKE_AUTH=0`, a bot token/webhook secret and public HTTPS. `./scripts/deploy-prod.sh` rebuilt
+    api/web, `/health/ready` returned 200 `postgres`, the public URL returned 200 and the live webhook
+    was registered (STATUS deploy entries, 2026-12-09/10). This proves a configured start, not a fresh
+    installation.
+- criterion: A real Telegram smoke test stays pending until operator credentials and approval exist.
+  evidence: Pending as a complete acceptance smoke. STATUS records real Telegram polling/webhook ingestion
+    and a live 1-Star Stars payment with operator credentials, but the full PRD acceptance flow has not
+    been run as one explicitly approved smoke; no full real-Telegram claim is made.
 specification:
   objective: Provide a portable, versioned snapshot of Board settings and records, operational backups
     and deployment guidance, and prove the MVP flow end to end.

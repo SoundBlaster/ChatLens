@@ -31,16 +31,36 @@ export async function importRecords(
   };
 
   for (const record of records) {
+    if (
+      !record ||
+      typeof record !== "object" ||
+      typeof record.sourceDate !== "string" ||
+      !Array.isArray(record.urls) ||
+      !record.urls.every((url) => typeof url === "string")
+    ) {
+      counters.errors += 1;
+      continue;
+    }
+
     const sourceDate = new Date(record.sourceDate);
     if (Number.isNaN(sourceDate.getTime()) || !Number.isInteger(record.messageId)) {
       counters.errors += 1;
       continue;
     }
 
+    const rawAuthor = record.authorId;
+    if (
+      rawAuthor !== undefined &&
+      rawAuthor !== null &&
+      typeof rawAuthor !== "string" &&
+      typeof rawAuthor !== "number"
+    ) {
+      counters.errors += 1;
+      continue;
+    }
+
     const author =
-      record.authorId !== undefined && record.authorId !== null
-        ? authorKey(board.secret, record.authorId)
-        : null;
+      rawAuthor !== undefined && rawAuthor !== null ? authorKey(board.secret, rawAuthor) : null;
     const entity = normalizeEntity(board.config.entity_schema, {
       title: record.titleHint ?? null,
     });
