@@ -25,6 +25,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | allowlist panel screenshots | `/tmp/chatlens-shots-domains` at 234/312/375/768; admin textarea, save button and count badge remain usable with no horizontal overflow |
 | `CL-SPEC-0012..0014` design-spec update | status `specified`, maturity 0.6; canonical YAML lint clean; scenario sidecars regenerated and SHA-256 matched (4/5/5 scenarios) |
 | `npx playwright test` (`e2e/browser.e2e.ts`) | **7 passed**: both templates, unknown fields, cross-board isolation, clean catalog without old header/debug/admin panels, plain-language Rules with no cards, administrator allowlist save + Rules refresh, admin billing panel, fake `openInvoice` invoice launch, opt-in subscription save/reload/delete, no overflow at 234/312/375/768 |
+| prod design feedback deploy (2026-12-10) | commit `8404241`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CjB4Rvh5.css` + `index-C0v3XYFc.js`; public URL 200 |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -59,7 +60,9 @@ No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 SSRF/filter/membership fixes, subscription UI, JSON-LD/e2e and webhook mode. The
 committed slice `c5cc592`/`693c8ee` adds Stars billing/entitlement and automatic
 live quota eviction; deployed to prod with `BILLING_ENABLED=1`, price 1 Star and
-`BILLING_ENFORCE=0`. Live 1-Star payment smoke passed on 2026-12-09.
+`BILLING_ENFORCE=0`. Live 1-Star payment smoke passed on 2026-12-09. Commit
+`8404241` applies the design feedback pass and syncs `CL-SPEC-0012..0014`;
+production was redeployed from it on 2026-12-10.
 
 ## Implemented (maps to specs)
 
