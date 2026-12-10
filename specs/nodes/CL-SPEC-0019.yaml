@@ -1,0 +1,157 @@
+id: CL-SPEC-0019
+title: ChatLens — Shared Source Multi-Board Routing
+kind: spec
+created_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T09:30:00Z'
+status: specified
+maturity: 0.5
+depends_on: []
+refines:
+- CL-SPEC-0002
+- CL-SPEC-0004
+relates_to:
+- CL-SPEC-0001
+- CL-SPEC-0006
+- CL-SPEC-0011
+- CL-SPEC-0020
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- Board
+- BoardConfig
+- Community
+- SourceBinding
+- SourceEvent
+- Publication
+- CanonicalURL
+- Template
+acceptance:
+- A Community chat or topic may bind more than one Board; each SourceBinding is explicit, and a duplicate
+  binding for the same Board and source is rejected.
+- One SourceEvent is routed to every bound Board whose allowed domains accept at least one extracted URL;
+  one message may produce Publications in one, several or no Boards.
+- Each URL is written only to the Board that accepted it; a message with an Ozon link and an hh.ru link
+  yields a product Publication and a vacancy Publication without a shared Entity.
+- A URL accepted by several Boards creates one Publication per Board, and each Board applies its own Template,
+  TTL, quota, moderation and visibility rules independently.
+- Repeated delivery of an update is idempotent across every routed Board; it creates no duplicate Publication
+  and charges each Board's quota at most once.
+- Editing a message reconciles each routed Board separately; a removed URL is hidden in every Board where
+  it existed, and a Board that never accepted it is unchanged.
+- A SourceEvent that no bound Board accepts remains durable and observable but creates no Publication.
+acceptance_evidence:
+- criterion: A Community chat or topic may bind more than one Board; each SourceBinding is explicit, and
+    a duplicate binding for the same Board and source is rejected.
+  evidence: Specified only. Current code still enforces one Board per chat/topic through the unique index
+    `boards_chat_topic` and `findBoardByChat`; tests/api.test.ts and tests/storage.pg.test.ts assert the
+    old conflict. The source-binding migration is pending.
+- criterion: One SourceEvent is routed to every bound Board whose allowed domains accept at least one
+    extracted URL; one message may produce Publications in one, several or no Boards.
+  evidence: Specified only. src/ingestion/process-update.ts currently calls `findBoardByChat` and returns
+    one Board; multi-Board fan-out is not implemented.
+- criterion: Each URL is written only to the Board that accepted it; a message with an Ozon link and an
+    hh.ru link yields a product Publication and a vacancy Publication without a shared Entity.
+  evidence: Specified only. Per-Board allowlist filtering exists in process-update.ts, but it is applied
+    to a single Board. The mixed-source split test is pending.
+- criterion: A URL accepted by several Boards creates one Publication per Board, and each Board applies
+    its own Template, TTL, quota, moderation and visibility rules independently.
+  evidence: Specified only. The publications unique key already includes board_id (src/storage/pg.ts),
+    so storage can represent one occurrence per Board; no fan-out caller exists yet.
+- criterion: Repeated delivery of an update is idempotent across every routed Board; it creates no duplicate
+    Publication and charges each Board's quota at most once.
+  evidence: Specified only. Existing idempotency tests cover one Board; the multi-Board upsert and quota
+    test is pending.
+- criterion: Editing a message reconciles each routed Board separately; a removed URL is hidden in every
+    Board where it existed, and a Board that never accepted it is unchanged.
+  evidence: Specified only. reconcileEdit is already Board-scoped, but process-update.ts calls it for
+    one Board. Multi-Board edit coverage is pending.
+- criterion: A SourceEvent that no bound Board accepts remains durable and observable but creates no Publication.
+  evidence: Specified only. source_events is already durable per update; an unmatched-routing observation
+    and counter are pending.
+specification:
+  objective: Let one Telegram chat or topic feed several Boards without merging their catalogs, by making
+    source bindings explicit and routing each URL through the destination Board's own rules.
+  scope:
+    in:
+    - Multiple explicit Board bindings to one Community chat or topic.
+    - Routing one SourceEvent to every bound Board that accepts at least one extracted URL.
+    - Per-Board fan-out for Publication insertion, quota, TTL, moderation, visibility and edit reconciliation.
+    - Idempotent retries and board-scoped failure handling.
+    - Observable unmatched SourceEvents.
+  out:
+  - Mixing Templates inside one Board.
+  - Cross-Board catalogs, favorites, subscriptions or notifications.
+  - Routing by free-form text, hashtags or commands in the MVP.
+  - Automatic Telegram topic creation or Board creation from the Mini App.
+  - Billing changes for shared sources.
+  behavior:
+  - A SourceBinding is the explicit association of one Board with one chat or topic; many Boards may bind
+    the same source.
+  - SourceEvent remains unique per bot instance and update id, not per Board.
+  - URL extraction happens once; each bound Board applies its own allowed domains to decide whether it
+    accepts an occurrence.
+  - A URL accepted by N Boards produces N Publications, one in each Board, with its own Template and Entity
+    normalization.
+  - A Board that accepts no URL records nothing; the SourceEvent itself is still retained.
+  - Board configuration, quota, TTL, moderation, visibility and manual hides remain independent.
+  - An edit recomputes the accepted URL set for each routed Board and preserves each Board's manual hides.
+  - Existing installations with one binding keep the current single-Board behavior.
+  constraints:
+  - Routing never bypasses the allowlist, SSRF guard, membership check, quota or moderation.
+  - Writes to different Boards are independent; a failure in one Board does not roll back another Board's
+    committed Publication, and retries stay idempotent.
+  - No Entity, Publication, Favorite or Subscription is shared across Boards.
+  - A duplicate SourceBinding for the same Board and source is rejected; distinct Boards may bind the
+    same source.
+  - Binding changes are explicit and auditable; they do not silently rewrite existing Publications.
+  - The source lookup must be indexed for `chat_id` and optional `topic_id`.
+  bdd_scenarios:
+  - id: CL-ROUTE-001
+    scenario: Shared source feeds two Boards
+    steps:
+    - Given a product Board and a vacancy Board bound to the same chat or topic
+    - When a message contains an Ozon link and an hh.ru link
+    - Then the product Board stores the Ozon Publication
+    - And the vacancy Board stores the hh.ru Publication
+  - id: CL-ROUTE-002
+    scenario: Mixed message is split by allowlist
+    steps:
+    - Given two Boards with disjoint allowed domains on one source
+    - When one message contains a link for each Board
+    - Then each Board accepts only its own link
+    - And no Board stores the other Board's link
+  - id: CL-ROUTE-003
+    scenario: Repeated update is idempotent across Boards
+    steps:
+    - Given an update already routed to two Boards
+    - When the same update is delivered again
+    - Then neither Board gains a duplicate Publication
+    - And each Board charges quota at most once
+  - id: CL-ROUTE-004
+    scenario: Edit reconciliation is board-scoped
+    steps:
+    - Given a shared-source message that produced Publications in two Boards
+    - When the message is edited to remove one Board's URL
+    - Then that Publication is hidden in its Board
+    - And the other Board's Publication is unchanged
+  - id: CL-ROUTE-005
+    scenario: Unmatched link creates no Publication
+    steps:
+    - Given a shared source with Boards whose allowlists do not match a link
+    - When the message is routed
+    - Then no Publication is created
+    - And the SourceEvent remains observable
+  - id: CL-ROUTE-006
+    scenario: Overlapping allowlists fan out to both Boards
+    steps:
+    - Given two Boards that both allow the same domain
+    - When a message with that URL is routed
+    - Then each Board stores one Publication
+    - And the two Publications remain independently governed
+  open_questions:
+  - Whether one source feeding several paid Boards requires one or several Entitlements is not decided.
+  - Whether removing a SourceBinding should hide its existing Publications or only stop future ingestion
+    is not decided.
+  - Whether a later version should route by non-domain signals such as hashtags or commands is not decided.

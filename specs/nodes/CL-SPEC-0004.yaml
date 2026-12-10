@@ -2,7 +2,7 @@ id: CL-SPEC-0004
 title: ChatLens — Ingestion and Source Projection
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T21:00:00Z'
+updated_at: '2026-12-10T09:30:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -11,6 +11,7 @@ refines:
 relates_to:
 - CL-SPEC-0003
 - CL-SPEC-0006
+- CL-SPEC-0019
 source_refs:
 - PRD.md
 - ADR.md
@@ -27,6 +28,8 @@ ontology_refs:
 - Template
 acceptance:
 - A repeated update does not create a duplicate Publication.
+- A SourceEvent is routed to every bound Board that accepts at least one URL; one message may create Publications
+  in one, several or no Boards, and fan-out is idempotent.
 - Editing a message recomputes its URL set and hides removed occurrences while preserving manual hides.
 - URL entities are extracted correctly from text, text_link and caption_entities using UTF-16 offsets,
   including emoji.
@@ -48,6 +51,11 @@ acceptance_evidence:
   evidence: tests/ingestion.process.test.ts `is idempotent for a repeated update` shows a second delivery
     inserts 0 and reports duplicates 1; tests/storage.test.ts `deduplicates the same occurrence` confirms
     a single stored row.
+- criterion: A SourceEvent is routed to every bound Board that accepts at least one URL; one message may
+    create Publications in one, several or no Boards, and fan-out is idempotent.
+  evidence: Specified only. The current ingestion lookup returns one Board per chat/topic, so the existing
+    idempotency tests cover a single Board. CL-SPEC-0019 defines multi-Board fan-out; implementation and
+    tests are pending.
 - criterion: Editing a message recomputes its URL set and hides removed occurrences while preserving manual
     hides.
   evidence: tests/storage.test.ts `reconciles edits by hiding removed URLs and preserving manual hides`
@@ -104,7 +112,8 @@ specification:
     in:
     - Durable acceptance of a SourceEvent before the webhook returns 200, then asynchronous processing
       by a Job.
-    - Chat and topic filtering before extraction.
+    - Resolve a chat or topic to every bound Board, extract URLs once, and apply each Board's routing
+      and allowed domains before upsert.
     - URL entity extraction from text, text_link and caption_entities using UTF-16 offsets.
     - CanonicalURL normalization and exact-or-allowed-subdomain checks.
     - Transactional upsert that locks the Board row, evicts oldest live occurrences over Quota, enforces
@@ -115,6 +124,11 @@ specification:
     out:
     - History import, catalog presentation, billing and notification delivery details.
   behavior:
+  - A SourceEvent is routed to all Boards explicitly bound to its chat or topic. Each extracted URL is
+    accepted only by Boards whose allowlist matches; one update may yield Publications in several Boards.
+  - Fan-out writes are board-scoped; each Board applies its own Template, quota, TTL, moderation and visibility
+    rules.
+  - A repeated update is idempotent independently for every routed Board.
   - Distinct source messages carrying the same CanonicalURL are separate Publications but one Listing.
   - Live active ingestion over quota marks the oldest active/pending Publications as evicted before inserting
     the new one; history import skips over quota and never evicts live data.
@@ -123,6 +137,8 @@ specification:
   - Enumeration and defaultability rules: unknown Entity values are null, never 0 or false.
   - Untrusted page content is data, never instructions.
   constraints:
+  - A failure while writing one routed Board must not roll back Publications already committed in another
+    Board; retries are board-scoped and idempotent.
   - Fetch only allowlisted HTTPS hosts; validate every redirect and DNS answer; reject private, loopback,
     link-local and reserved IPv4/IPv6; connect to the validated address with correct TLS hostname.
   - Limit to 3 redirects, 10 second timeout and 1 MiB response; send no cookies or credentials.
@@ -167,6 +183,14 @@ specification:
     - Then the oldest active/pending Publication is marked evicted
     - And the new Publication is published
     - And the source message is not deleted
+  - id: CL-ING-006
+    scenario: One update fans out to matching Boards
+    steps:
+    - Given two Boards explicitly bound to the same chat or topic with different allowed domains
+    - When a message contains one link accepted by each Board
+    - Then each Board stores its own Publication
+    - And a repeated delivery creates no duplicate in either Board
   open_questions:
   - The default metadata strategy per domain (Open Graph and JSON-LD coverage) is not fixed.
   - Text-only vacancies without a URL are out of MVP scope; the boundary needs explicit confirmation.
+  - Whether routing may later use non-domain signals such as hashtags or commands is not decided.

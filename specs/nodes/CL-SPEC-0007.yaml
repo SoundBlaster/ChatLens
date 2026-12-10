@@ -10,6 +10,7 @@ refines:
 - CL-SPEC-0001
 relates_to:
 - CL-SPEC-0006
+- CL-SPEC-0019
 source_refs:
 - PRD.md
 - ADR.md

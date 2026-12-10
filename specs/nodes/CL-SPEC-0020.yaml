@@ -1,0 +1,145 @@
+id: CL-SPEC-0020
+title: ChatLens — Mini App Board Selection for Shared Sources
+kind: spec
+created_at: '2026-12-10T09:30:00Z'
+updated_at: '2026-12-10T09:30:00Z'
+status: specified
+maturity: 0.5
+depends_on: []
+refines:
+- CL-SPEC-0003
+- CL-SPEC-0013
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0006
+- CL-SPEC-0011
+- CL-SPEC-0019
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- Board
+- Member
+- Administrator
+- Template
+acceptance:
+- The server returns an authenticated Board discovery result containing only Boards the caller can access,
+  with Board id, name and Template, and without chat ids, secrets or record counts.
+- A launch that resolves to exactly one accessible Board opens that Board without a picker.
+- A launch that resolves to multiple accessible Boards shows a picker instead of silently choosing one;
+  the last used Board may be highlighted but not opened without a choice.
+- Choosing a Board stores its id, reloads catalog, favorites, subscriptions and rules for that Board,
+  and does not carry data or filters from the previous Board.
+- An explicit `?board=<id>` link remains authoritative when the caller can access that Board; an unknown
+  or inaccessible Board returns the normal non-leaking error.
+- The picker renders without horizontal overflow at 234, 312, 375 and 768 pixels, wraps Board names and
+  keeps at least 44x44px touch targets.
+- Switching Boards leaves administrator, billing and filter state scoped to the selected Board.
+acceptance_evidence:
+- criterion: The server returns an authenticated Board discovery result containing only Boards the caller
+    can access, with Board id, name and Template, and without chat ids, secrets or record counts.
+  evidence: Specified only. No Board discovery endpoint exists yet; the Mini App currently reads one Board
+    by `?board=<id>` or `chatlens.board` and GET /v1/boards/:id returns public Board metadata.
+- criterion: A launch that resolves to exactly one accessible Board opens that Board without a picker.
+  evidence: 'Current behavior satisfies the single-Board case: App.tsx reads `?board`, then localStorage,
+    then VITE_DEFAULT_BOARD, and renders no picker. Multi-Board discovery is pending.'
+- criterion: A launch that resolves to multiple accessible Boards shows a picker instead of silently choosing
+    one; the last used Board may be highlighted but not opened without a choice.
+  evidence: Specified only. The current localStorage fallback can open the last Board without a picker;
+    multi-Board launch is not implemented.
+- criterion: Choosing a Board stores its id, reloads catalog, favorites, subscriptions and rules for that
+    Board, and does not carry data or filters from the previous Board.
+  evidence: Specified only. Existing tab loaders are Board-scoped once `boardId` changes, but no picker
+    drives the change and the switching isolation test is pending.
+- criterion: An explicit `?board=<id>` link remains authoritative when the caller can access that Board;
+    an unknown or inaccessible Board returns the normal non-leaking error.
+  evidence: Current App.tsx gives `?board` precedence over localStorage. Access errors reuse the existing
+    API envelope; the explicit inaccessible/deep-link test is pending.
+- criterion: The picker renders without horizontal overflow at 234, 312, 375 and 768 pixels, wraps Board
+    names and keeps at least 44x44px touch targets.
+  evidence: Specified only. Playwright already checks these widths for existing screens; picker coverage
+    is pending.
+- criterion: Switching Boards leaves administrator, billing and filter state scoped to the selected Board.
+  evidence: Specified only. The current admin flag is client-local and billing/filter state is board-scoped
+    by API; the multi-Board e2e isolation test is pending.
+specification:
+  objective: Let a Member choose among several Boards that share one Telegram launch context without merging
+    tenant state or silently opening the wrong Board.
+  scope:
+    in:
+    - Authenticated Board discovery filtered by access.
+    - A picker for a launch context with multiple accessible Boards.
+    - Explicit deep-link precedence and persisted selection.
+    - Board-scoped reload and state reset on switch.
+    - Narrow Telegram viewport behavior for the picker.
+  out:
+  - Board creation, configuration, Template editing or SourceBinding management.
+  - Automatic Telegram topic creation.
+  - A cross-Board aggregate catalog, favorites or subscription feed.
+  - A server-derived administrator flag for the Mini App.
+  behavior:
+  - A launch context is an explicit Board id or the set of Boards bound to the Community chat or topic.
+  - If exactly one Board is accessible, the Mini App opens it directly and keeps the current single-Board
+    layout.
+  - If several Boards are accessible, the Mini App shows their names and Templates and waits for a choice;
+    the last used Board may be emphasized but is not opened automatically.
+  - The selected Board id is persisted locally and is verified against access on every load.
+  - An explicit `?board` id wins when accessible; otherwise the picker or a non-leaking error is shown.
+  - Changing the selected Board resets board-scoped filters, pagination, favorites view and subscription
+    draft before loading the new Board.
+  - Administrator and billing controls appear only after the selected Board is known and the caller is
+    authorized for that Board.
+  constraints:
+  - The picker must not reveal inaccessible Boards, chat ids, secrets, record counts or other Board data.
+  - The client never trusts a local Board id as authorization; the server checks access on every request.
+  - Persisted state contains only a Board id, never catalog or identity data.
+  - The picker must fit the existing component system and Telegram safe areas.
+  - No Board is created or configured from this flow.
+  bdd_scenarios:
+  - id: CL-PICK-001
+    scenario: Single Board skips the picker
+    steps:
+    - Given a launch context with exactly one accessible Board
+    - When the Mini App opens
+    - Then that Board's catalog is shown directly
+    - And no picker is rendered
+  - id: CL-PICK-002
+    scenario: Multiple Boards require a choice
+    steps:
+    - Given a launch context with two accessible Boards
+    - When the Mini App opens
+    - Then both Board names and Templates are shown
+    - And no Board is opened until the Member chooses one
+  - id: CL-PICK-003
+    scenario: Explicit Board link wins
+    steps:
+    - Given a Member can access the Board in `?board=<id>`
+    - When the Mini App opens with that link
+    - Then the picker is skipped
+    - And an inaccessible or unknown id returns a non-leaking error
+  - id: CL-PICK-004
+    scenario: Switching Boards resets board-scoped state
+    steps:
+    - Given a Member is viewing favorites or a filter in one Board
+    - When the Member switches to another Board
+    - Then the previous Board's items and filters are not shown
+    - And the new Board loads from its own state
+  - id: CL-PICK-005
+    scenario: Picker fits narrow Telegram viewports
+    steps:
+    - Given the picker is open at 234, 312, 375 or 768 pixels
+    - When Board names are long
+    - Then there is no horizontal overflow
+    - And names wrap and controls keep a 44px touch target
+  - id: CL-PICK-006
+    scenario: Board discovery does not leak inaccessible Boards
+    steps:
+    - Given a Member can access only one of two Boards on a source
+    - When Board discovery runs
+    - Then only the accessible Board is returned
+    - And no chat id, secret or count is exposed
+  open_questions:
+  - Whether the picker should be a bottom sheet, a full screen or an inline list is not decided.
+  - Whether discovery should group Boards by chat/topic or by Template is not decided.
+  - Whether Administrators should create and bind Boards from the Mini App is deferred beyond this spec.

@@ -12,6 +12,7 @@ relates_to:
 - CL-SPEC-0003
 - CL-SPEC-0004
 - CL-SPEC-0007
+- CL-SPEC-0019
 source_refs:
 - PRD.md
 - ADR.md

@@ -10,6 +10,7 @@ refines:
 - CL-SPEC-0002
 relates_to:
 - CL-SPEC-0010
+- CL-SPEC-0019
 source_refs:
 - PRD.md
 - ADR.md
@@ -30,9 +31,10 @@ acceptance_evidence:
 - criterion: An Administrator can replace the Board's allowed domains from the Mini App without editing
     raw configuration.
   evidence: web/src/App.tsx renders the administrator-only «Белый список ссылок» panel with a `Домены
-    для ссылок` textarea and «Сохранить список» button. The e2e test `updates the link allowlist from
-    the administrator panel` fills `https://hh.ru/vacancy/123` and `avito.ru`, saves, and observes the
-    update.
+    для ссылок` textarea and «Сохранить список» button. The textarea sets `autoCorrect="off"`, `autoCapitalize="none"`,
+    `autoComplete="off"` and `spellCheck={false}`. The e2e test `updates the link allowlist from the administrator
+    panel` asserts those attributes, fills `https://hh.ru/vacancy/123` and `avito.ru`, saves, and observes
+    the update.
 - criterion: The server persists the change as a new BoardConfig version, preserves all other settings,
     and rejects non-administrators, stale versions, invalid domains and empty lists.
   evidence: '`PUT /v1/boards/:id/allowed-domains` in src/api/app.ts validates the merged config and calls
@@ -67,6 +69,8 @@ specification:
     status.
   - The endpoint requires `expectedVersion` and returns 409 on a stale version.
   - Domains are lowercased by existing config validation; a leading `www.` is not removed automatically.
+  - The domain textarea disables autocorrect, autocapitalization, autocomplete and spellcheck so a hostname
+    is entered literally.
   - Existing links are not re-evaluated or removed when the allowlist changes.
   constraints:
   - Do not reveal Telegram IDs or board secrets.

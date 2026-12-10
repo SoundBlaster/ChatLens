@@ -2,7 +2,7 @@ id: CL-SPEC-0013
 title: ChatLens — Design System Components
 kind: spec
 created_at: '2026-12-10T00:30:00Z'
-updated_at: '2026-12-10T04:57:23Z'
+updated_at: '2026-12-10T09:30:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -15,6 +15,7 @@ relates_to:
 - CL-SPEC-0007
 - CL-SPEC-0010
 - CL-SPEC-0011
+- CL-SPEC-0020
 source_refs:
 - ChatBoardsDesign/index.html
 - AGENTS.md
@@ -27,9 +28,9 @@ ontology_refs:
 - Administrator
 - Listing
 acceptance:
-- The Mini App uses the native Telegram header and context menu as its top chrome; the in-app header,
-  visible theme toggle and board selector are absent, and the bottom navigation is the only persistent
-  in-app chrome.
+- The Mini App uses the native Telegram header and context menu as its top chrome; the in-app header and
+  visible theme toggle are absent, and the bottom navigation is the only persistent in-app chrome. A single-Board
+  launch shows no board selector; multi-Board selection is defined by CL-SPEC-0020.
 - The bottom navigation is an equal-width grid on all supported tabs, uses the Telegram content safe-area
   inset and does not overflow at 234px.
 - Search input, filter panel and listing cards share surface, radius and focus treatment; search uses
@@ -48,11 +49,13 @@ acceptance:
   have accessible names and at least a 44x44px touch target.
 acceptance_evidence:
 - criterion: The Mini App uses the native Telegram header and context menu as its top chrome; the in-app
-    header, visible theme toggle and board selector are absent, and the bottom navigation is the only
-    persistent in-app chrome.
+    header and visible theme toggle are absent, and the bottom navigation is the only persistent in-app
+    chrome. A single-Board launch shows no board selector; multi-Board selection is defined by CL-SPEC-0020.
   evidence: '`web/src/App.tsx` renders only an `sr-only` `ChatLens` heading before the main content; it
     no longer renders `.topbar`, `.brandmark`, `.boardCard` or a visible theme button. The persistent
-    chrome is `.bottomNav`. The native `SettingsButton` is shown at mount for Bot API 7.0+ clients.'
+    chrome is `.bottomNav`. The native `SettingsButton` is shown at mount for Bot API 7.0+ clients. The
+    current single-Board e2e flow renders no selector; the multi-Board picker is specified in CL-SPEC-0020
+    and is not implemented yet.'
 - criterion: The bottom navigation is an equal-width grid on all supported tabs, uses the Telegram content
     safe-area inset and does not overflow at 234px.
   evidence: '`web/src/styles.css` uses `grid-template-columns: repeat(5, minmax(0, 1fr))` and `padding-bottom:
@@ -101,6 +104,7 @@ specification:
   scope:
     in:
     - Bottom navigation and native Telegram Settings entry.
+    - Single-Board launch without a picker; multi-Board selection is delegated to CL-SPEC-0020.
     - Search input, filter panel and listing cards.
     - Panels, settings sheet, empty states and inline notices.
     - Shared interaction states and accessible names.
@@ -109,13 +113,14 @@ specification:
   - New tabs, routes or navigation structure.
   - Domain behavior, data fetching, auth, billing or moderation.
   - Telegram UI component adoption or a new component library.
-  - A custom in-app header, board selector or visible theme toggle.
+  - A custom in-app header, multi-Board picker or visible theme toggle.
   behavior:
   - A component has one default shape and only the variants listed in this spec.
   - Text must wrap by word; amounts, counts and short labels must not break through the middle of a number.
   - Primary and secondary actions remain distinguishable without relying on color alone.
   - Empty and error states use the same panel grammar as normal content.
   - Theme selection lives in the native Settings sheet; the normal screen keeps no header toggle.
+  - A single-Board launch renders without a board selector; multi-Board launch behavior belongs to CL-SPEC-0020.
   - Administrator controls stay with the tab that owns the data they change.
   - Icon-only controls always expose an accessible name and a touch target of at least 44x44px.
   constraints:
@@ -173,5 +178,5 @@ specification:
     is not decided.
   - Whether inline notices should remain the only transient feedback pattern or a toast should be added
     is not decided.
-  - Whether a board selector should return as an explicit control or remain implicit in the Telegram launch
-    context is not decided.
+  - Whether the multi-Board picker should be a sheet, a full screen or an inline list is delegated to
+    CL-SPEC-0020.

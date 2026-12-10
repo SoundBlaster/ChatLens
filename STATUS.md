@@ -37,6 +37,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | future application-engine specs (2026-12-10) | created `CL-SPEC-0015..0018` as outlined specs from `chatlens.pdf`: universal entity schema, declarative application spec, multi-view projections, application packages; no runtime code changed |
 | settings Administrator toggle (2026-12-10) | restored a visible «Администрирование» group in Settings; debug keeps only board/user; `CL-SPEC-0013` reconciled; e2e 9 passed; visual 234/312/375/768 with zero overflow and a 44px row |
 | prod settings Administrator deploy (2026-12-10) | commit `7920184`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CQ9asBsC.css` + `index-DoijIGML.js`; bundled JS contains «Администрирование» |
+| allowlist autocorrect off (2026-12-10) | domain textarea disables autocorrect, autocapitalization, autocomplete and spellcheck; `CL-SPEC-0011` and e2e updated; visual 234/312/375/768 with zero overflow |
+| shared-source spec update (2026-12-10) | added `CL-SPEC-0019` (multi-Board source routing) and `CL-SPEC-0020` (Mini App board selection); reconciled `CL-SPEC-0001/0002/0003/0004/0006/0007/0008/0010/0011/0013`; YAML lint 20/20; sidecars 20/20; targeted graph next-move for 0019/0020 returns `refinement_ready` with no gate blockers |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -191,6 +193,28 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Shared-source specs (2026-12-10): added `CL-SPEC-0019` for explicit
+  `SourceBinding` records, one source feeding several Boards, per-Board
+  allowlist routing, idempotent fan-out, board-scoped edits and unmatched-event
+  observability. Added `CL-SPEC-0020` for authenticated Board discovery, a
+  multi-Board picker, explicit `?board=` precedence, switch isolation and
+  narrow-viewport coverage. The ontology (`CL-SPEC-0001`) now names
+  `SourceBinding` and `INV-ROUTING`; `CL-SPEC-0002/0004` remove the old
+  one-Board-per-chat assumption; `CL-SPEC-0013` defers multi-Board selection to
+  `CL-SPEC-0020`. No runtime code or tests changed for these specs yet.
+  Commands: SpecGraph format on 12 nodes, YAML lint (**20/20 passed**), scenario
+  sidecars regenerated and verified (**20/20 SHA-256 matched**), and targeted
+  `next-move` for `CL-SPEC-0019`/`CL-SPEC-0020` (**refinement_ready**, no
+  blockers).
+- Allowlist autocorrect off (2026-12-10): the «Домены для ссылок» textarea now
+  sets `autoCorrect="off"`, `autoCapitalize="none"`, `autoComplete="off"` and
+  `spellCheck={false}`, so iOS/Telegram does not rewrite hostnames. The browser
+  e2e asserts all four attributes, and `CL-SPEC-0011` records the behavior.
+  Visual checks at 234/312/375/768: zero horizontal overflow and the textarea
+  stays usable; screenshots `/tmp/chatlens-fix-shots/domains-autocorrect-off-*.png`.
+  Commands: `npm run typecheck`, `npm test` (**159 passed / 11 skipped**),
+  `npm run build:web`, `npx playwright test` (**9 passed**), spec lint
+  (**18/18 passed**).
 - Settings Administrator production deploy (2026-12-10): commit `7920184`
   rebuilt api/web and recreated the production containers. `/health/ready`
   returned 200 `postgres`, data remained `1 board / 8 publications / 1 payment`,

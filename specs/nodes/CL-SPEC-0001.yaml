@@ -2,7 +2,7 @@ id: CL-SPEC-0001
 title: ChatLens — Product Intent and Domain Ontology
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-08T00:00:00Z'
+updated_at: '2026-12-10T09:30:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -54,6 +54,8 @@ specification:
   scope:
     in:
     - Board onboarding and versioned configuration by a verified Community administrator (FR-01, FR-02).
+    - Multiple Boards may share a Community chat or topic through explicit source bindings and routing
+      (CL-SPEC-0019).
     - Live ingestion and history backfill through one publication pipeline (FR-03, FR-04).
     - Catalog, search, filters, pagination, favorites and personal listings (FR-05, FR-14).
     - Quotas, TTL, anonymity, subscriptions, moderation and freshness (FR-06..FR-10).
@@ -69,8 +71,12 @@ specification:
       definition: A Telegram group, channel, or a topic inside one, whose messages are the publishing
         interface. ChatLens does not own or mirror its content.
     - name: Board
-      definition: A configured catalog projected from exactly one Community chat and optional topic. It
-        is the tenant and isolation boundary and owns versioned configuration, a secret and billing state.
+      definition: A configured catalog projected from one Community chat and optional topic. It is the
+        tenant and isolation boundary and owns versioned configuration, a secret and billing state.
+    - name: SourceBinding
+      definition: An explicit association between one Board and one Community chat or topic, with the
+        routing rules that decide which SourceEvents and URLs belong to that Board. Multiple Boards may
+        bind the same source.
     - name: BoardConfig
       definition: An immutable, versioned declaration of a Board's template, allowed domains, TTL, per-author
         quota, access mode, moderation and anonymity.
@@ -139,6 +145,15 @@ specification:
       predicate: has_config
       object: BoardConfig
     - subject: Board
+      predicate: binds
+      object: SourceBinding
+    - subject: SourceBinding
+      predicate: targets
+      object: Community
+    - subject: SourceEvent
+      predicate: routed_by
+      object: SourceBinding
+    - subject: Board
       predicate: contains
       object: Publication
     - subject: Publication
@@ -193,12 +208,18 @@ specification:
       roles in different Communities and Boards.
     - SourceEvent is not the Telegram message. Only a bounded event and permitted fragments are retained;
       full chat text is never stored.
+    - Board is not the Community chat. One chat or topic may be a source for several Boards; explicit
+      SourceBindings and routing decide which Board receives each event, and the catalogs remain isolated.
     - UI controls, screens, buttons and storage mechanisms are not domain concepts; they are recorded
       in capability specs as behavior or implementation detail.
   invariants:
   - id: INV-ISOLATION
     statement: Every read and write is scoped to one Board; no response reveals another Board's existence
       or data.
+  - id: INV-ROUTING
+    statement: A SourceEvent is routed only to Boards explicitly bound to its chat or topic; a URL is
+      written only when that Board's allowlist accepts it; fan-out and retries are idempotent and never
+      cross Board isolation.
   - id: INV-PRIVACY
     statement: Public output never contains Telegram ID, name or message link; author_key is never public;
       full chat text is never stored.
