@@ -663,23 +663,40 @@ code {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 16px;
+  padding: 12px 0 0;
   background: rgb(9 13 18 / 55%);
 }
 
 .sheet {
   width: 100%;
   max-width: 440px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 12px);
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px 16px calc(16px + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 16px max(16px, var(--tg-safe-area-inset-right, 0px))
+    calc(16px + max(var(--tg-safe-area-inset-bottom, 0px),
+          var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))))
+    max(16px, var(--tg-safe-area-inset-left, 0px));
   border: 1px solid var(--line);
-  border-radius: 20px 20px 14px 14px;
+  border-bottom: 0;
+  border-radius: 24px 24px 0 0;
   background: var(--surface);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  box-shadow: 0 -12px 40px rgb(0 0 0 / 25%);
+}
+
+@media (min-width: 600px) {
+  .sheetBackdrop {
+    padding: 16px;
+  }
+
+  .sheet {
+    max-height: calc(100dvh - 32px);
+    border-bottom: 1px solid var(--line);
+    border-radius: 20px;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  }
 }
 
 .sheet__head {
