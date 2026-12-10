@@ -36,6 +36,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | board-template spec gap (2026-12-10) | `CL-SPEC-0002` adds `CL-BOARD-004`, a 7th acceptance criterion and evidence; `tests/api.test.ts` creates both built-in templates and rejects an unsupported one; sidecar regenerated; blast radius is additive across `CL-SPEC-0001/0004/0006/0011` |
 | future application-engine specs (2026-12-10) | created `CL-SPEC-0015..0018` as outlined specs from `chatlens.pdf`: universal entity schema, declarative application spec, multi-view projections, application packages; no runtime code changed |
 | settings Administrator toggle (2026-12-10) | restored a visible «Администрирование» group in Settings; debug keeps only board/user; `CL-SPEC-0013` reconciled; e2e 9 passed; visual 234/312/375/768 with zero overflow and a 44px row |
+| prod settings Administrator deploy (2026-12-10) | commit `7920184`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 8 publications / 1 payment`; public assets `index-CQ9asBsC.css` + `index-DoijIGML.js`; bundled JS contains «Администрирование» |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **155 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -190,6 +191,11 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   a manual hide survives edit reconciliation and duplicate ingestion. Commands:
   `npm run typecheck`, `npm test` (**156 passed / 11 skipped**),
   `npx playwright test` (**8 passed**), spec lint (**14/14 passed**).
+- Settings Administrator production deploy (2026-12-10): commit `7920184`
+  rebuilt api/web and recreated the production containers. `/health/ready`
+  returned 200 `postgres`, data remained `1 board / 8 publications / 1 payment`,
+  and public assets are `index-CQ9asBsC.css` + `index-DoijIGML.js`; the bundled
+  JS contains the «Администрирование» group.
 - Settings Administrator toggle (2026-12-10): the settings sheet now has a
   visible «Администрирование» group with an «Администратор» checkbox; the board
   and user fields remain behind `?debug=1`. The toggle writes `chatlens.admin`
