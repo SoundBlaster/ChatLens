@@ -20,6 +20,7 @@ async function createBoard(
   name: string,
   entitySchema: Template,
   chatId = uniqueChatId(),
+  moderation: "automatic" | "manual" = "automatic",
 ): Promise<BoardSeed> {
   const response = await request.post("/v1/boards", {
     headers: ADMIN_HEADERS,
@@ -34,7 +35,7 @@ async function createBoard(
         publication: {
           ttl_seconds: 86_400,
           max_active_per_author: 100,
-          moderation: "automatic",
+          moderation,
           anonymous: true,
         },
       },
@@ -50,6 +51,7 @@ async function importListing(
   boardId: string,
   entity: Record<string, unknown>,
   slug: string,
+  visibility: "active" | "pending" = "active",
 ): Promise<void> {
   const response = await request.post(`/v1/boards/${boardId}/import-bundle`, {
     headers: ADMIN_HEADERS,
@@ -59,7 +61,7 @@ async function importListing(
         {
           canonical_url: `https://example.com/${slug}`,
           source_date: new Date(Date.now() - 60_000).toISOString(),
-          visibility: "active",
+          visibility,
           source_status: "available",
           entity,
         },
@@ -304,6 +306,29 @@ test("toggles a favorite from the card and shows it in the favorites tab", async
   await expect(page.getByRole("heading", { name: "Favorite role" })).toBeVisible();
   await page.getByRole("button", { name: "Убрать из избранного" }).click();
   await expect(page.getByText("Пусто.")).toBeVisible();
+});
+
+test("administrator approves a pending listing from the moderation queue", async ({
+  page,
+  request,
+}) => {
+  const board = await createBoard(request, "Moderation E2E", "vacancy_v1", uniqueChatId(), "manual");
+  await importListing(
+    request,
+    board.boardId,
+    { title: "Pending role", company: "Acme" },
+    "pending-role",
+    "pending",
+  );
+  await openBoard(page, board.boardId, "mine", true);
+  await expect(page.getByRole("heading", { name: "На проверке" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pending role" })).toBeVisible();
+  expect(await page.locator(".catalogTools").count()).toBe(0);
+  await page.getByRole("button", { name: "Одобрить" }).click();
+  await expect(page.getByRole("heading", { name: "На проверке" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Каталог" }).click();
+  await expect(page.getByRole("heading", { name: "Pending role" })).toBeVisible();
+  await expectNoOverflow(page);
 });
 
 test("shows plain-language board rules without catalog data", async ({ page, request }) => {

@@ -699,6 +699,14 @@ export class PgRepository implements Repository {
     return result.rows.map(toListing);
   }
 
+  async listModerationQueue(boardId: string, now: Date): Promise<Listing[]> {
+    const result = await this.pool.query(
+      "SELECT * FROM publications WHERE board_id = $1 AND visibility = 'pending' AND expires_at > $2 ORDER BY source_date DESC LIMIT 200",
+      [boardId, now.toISOString()],
+    );
+    return result.rows.map(toListing);
+  }
+
   async setVisibility(boardId: string, id: string, visibility: Visibility): Promise<boolean> {
     const result = await this.pool.query(
       "UPDATE publications SET visibility = $1, updated_at = $2 WHERE board_id = $3 AND id = $4",

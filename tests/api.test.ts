@@ -540,6 +540,82 @@ describe("HTTP API", () => {
     expect(after.json().items).toHaveLength(0);
   });
 
+  it("lists pending publications for administrators and approves them", async () => {
+    const board = await app.inject({
+      method: "POST",
+      url: "/v1/boards",
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        config: {
+          ...CONFIG,
+          publication: { ...CONFIG.publication, moderation: "manual" },
+        },
+      },
+    });
+    const boardId = board.json().boardId as string;
+    const imported = await app.inject({
+      method: "POST",
+      url: `/v1/boards/${boardId}/import-bundle`,
+      headers: { "x-fake-admin": "1" },
+      payload: {
+        bundle_schema_version: 1,
+        publications: [
+          {
+            canonical_url: "https://example.com/pending",
+            source_date: new Date(NOW.getTime() - 60_000).toISOString(),
+            visibility: "pending",
+            source_status: "available",
+            entity: { title: "Pending role" },
+          },
+        ],
+      },
+    });
+    expect(imported.json().imported).toBe(1);
+
+    const denied = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/moderation`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const queue = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/moderation`,
+      headers: { "x-fake-admin": "1" },
+    });
+    expect(queue.statusCode).toBe(200);
+    expect(queue.json().items).toHaveLength(1);
+    const listingId = queue.json().items[0].id as string;
+
+    const catalogBefore = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(catalogBefore.json().items).toHaveLength(0);
+
+    const approved = await app.inject({
+      method: "POST",
+      url: `/v1/boards/${boardId}/listings/${listingId}/approve`,
+      headers: { "x-fake-admin": "1" },
+    });
+    expect(approved.statusCode).toBe(200);
+    expect((await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/moderation`,
+      headers: { "x-fake-admin": "1" },
+    })).json().items).toHaveLength(0);
+
+    const catalogAfter = await app.inject({
+      method: "GET",
+      url: `/v1/boards/${boardId}/listings`,
+      headers: { "x-telegram-user-id": "42" },
+    });
+    expect(catalogAfter.json().items).toHaveLength(1);
+    expect(catalogAfter.json().items[0].entity.title).toBe("Pending role");
+  });
+
   it("verifies initData and rejects forged input", async () => {
     const now = Math.floor(NOW.getTime() / 1000);
     const fields: Record<string, string> = {

@@ -2,9 +2,9 @@ id: CL-SPEC-0006
 title: ChatLens — Catalog, Listing and Visibility
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-09T16:00:00Z'
+updated_at: '2026-12-11T11:20:00Z'
 status: specified
-maturity: 0.6
+maturity: 0.7
 depends_on: []
 refines:
 - CL-SPEC-0001
@@ -36,6 +36,8 @@ acceptance:
 - No cross-Board data appears in any listing, filter or favorite response.
 - Manual hide affects the selected Publication only and is not cleared by a rebuild or TTL recalculation.
 - Typed catalog filters are validated per template and applied in both SQLite and PostgreSQL.
+- An Administrator can list pending Publications for a Board and approve them into the catalog; non-admins
+  cannot read the moderation queue.
 acceptance_evidence:
 - criterion: Duplicate CanonicalURL occurrences in one Board render as one Listing that selects the newest
     visible active Publication.
@@ -67,6 +69,13 @@ acceptance_evidence:
   evidence: tests/storage.test.ts and tests/storage.pg.test.ts `applies typed product filters` filter
     by category, currency and price range; tests/api.test.ts `rejects invalid and template-incompatible
     filters` returns 422 for bad values and filters not allowed by the template.
+- criterion: An Administrator can list pending Publications for a Board and approve them into the catalog;
+    non-admins cannot read the moderation queue.
+  evidence: tests/storage.test.ts `keeps manually moderated records pending and out of the catalog` also
+    asserts one item in `listModerationQueue`; tests/api.test.ts `lists pending publications for administrators
+    and approves them` returns 403 without admin, one pending item for the admin, keeps the catalog empty,
+    then approves it and sees the card in the catalog; e2e/browser.e2e.ts `administrator approves a pending
+    listing from the moderation queue` exercises the Mini App queue and approve button.
 specification:
   objective: Present Publications as a Board-scoped catalog of Listings with correct visibility, filtering,
     moderation and personal collections, without leaking identity or mixing Boards.
@@ -114,6 +123,15 @@ specification:
     - When the card is rendered
     - Then the missing value is shown as null or blank
     - And it is not shown as zero or false
+  - id: CL-CAT-005
+    scenario: Administrator approves a pending Publication
+    steps:
+    - Given a Board with manual moderation and a pending Publication
+    - When a non-administrator requests the moderation queue
+    - Then access is denied
+    - When an Administrator requests the queue
+    - Then the pending Publication is listed
+    - And approving it makes the Listing appear in the catalog
   - id: CL-CAT-004
     scenario: Favorites stay within one Board
     steps:

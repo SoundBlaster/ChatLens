@@ -380,7 +380,8 @@ function ListingCard({
       ) : null}
       <footer className="card__foot">
         <a className="card__link" href={item.canonicalUrl} target="_blank" rel="noreferrer noopener">
-          Открыть · {host} ↗
+          Открыть
+          <span className="card__linkHost"> · {host}</span> ↗
         </a>
         <button
           className={favorite ? "card__favorite is-active" : "card__favorite"}
@@ -444,6 +445,7 @@ export default function App(): JSX.Element {
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [items, setItems] = useState<Listing[]>([]);
+  const [moderationItems, setModerationItems] = useState<Listing[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
   const listRequestRef = useRef(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -739,6 +741,21 @@ export default function App(): JSX.Element {
     }
   }
 
+  async function refreshModeration(): Promise<void> {
+    if (!boardId || !admin) {
+      setModerationItems([]);
+      return;
+    }
+    try {
+      const data = await api<{ items: Listing[] }>(`/v1/boards/${boardId}/moderation`, {
+        headers: authHeaders(userId, true, token),
+      });
+      setModerationItems(data.items);
+    } catch {
+      setModerationItems([]);
+    }
+  }
+
   async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
     if (!boardId || tab === "subscriptions" || tab === "rules") return;
     const requestId = ++listRequestRef.current;
@@ -775,6 +792,12 @@ export default function App(): JSX.Element {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (!authReady || authFailed) return;
+    void refreshModeration();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardId, admin, token, authReady, authFailed]);
 
   useEffect(() => {
     if (!authReady || authFailed) return;
@@ -885,6 +908,7 @@ export default function App(): JSX.Element {
         headers: authHeaders(userId, true, token),
       });
       await refreshLists("reset");
+      await refreshModeration();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Moderation failed");
     }
@@ -1232,6 +1256,34 @@ export default function App(): JSX.Element {
 
         {tab !== "subscriptions" && tab !== "rules" ? (
           <>
+            {tab === "mine" && admin && moderationItems.length > 0 ? (
+              <section className="panel moderation">
+                <div className="panel__head">
+                  <div>
+                    <h2>На проверке</h2>
+                    <p className="hint">Карточки ждут решения администратора.</p>
+                  </div>
+                  <span className="badge badge--pending">{moderationItems.length}</span>
+                </div>
+                <div className="grid">
+                  {moderationItems.map((item) =>
+                    template ? (
+                      <ListingCard
+                        key={item.id}
+                        item={item}
+                        template={template}
+                        admin
+                        favorite={favoriteIds.has(item.id)}
+                        onHide={(listing) => void moderate(listing, "hide")}
+                        onApprove={(listing) => void moderate(listing, "approve")}
+                        onToggleFavorite={(listing) => void toggleFavorite(listing)}
+                      />
+                    ) : null,
+                  )}
+                </div>
+              </section>
+            ) : null}
+
             {items.length > 0 ? (
               <section className="grid">
                 {items.map((item) =>

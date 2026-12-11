@@ -240,6 +240,7 @@ describe("SqliteRepository", () => {
       0,
     );
     expect((await repo.listOccurrences(board.id, board.chatId, 1))[0]?.visibility).toBe("pending");
+    expect(await repo.listModerationQueue(board.id, NOW)).toHaveLength(1);
   });
 
   it("applies typed product filters", async () => {

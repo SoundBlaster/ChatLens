@@ -50,7 +50,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | rate-limit deploy attempt (2026-12-11) | initially blocked: VPS `46.229.214.241` accepted TCP 22/443 but SSH closed before the banner and HTTPS returned `unexpected eof`; rsync retried 4/4 without syncing files |
 | prod rate-limit deploy (2026-12-11) | after top-up and reboot, commit `3f8ce98` deployed; `api` healthy, `/health/ready` 200 `postgres`, data `1/11/1`, public assets `index-CC_PSNVl.css` + `index-D29hxbys.js`, public URL 200; container `dist` contains `AUTH_RATE_LIMIT`, `SOURCE_FETCH_RATE_LIMIT` and `rate_limited` |
 | prod billing enforcement (2026-12-11) | `./scripts/set-prod-billing.sh enforce 1`; `BILLING_ENABLED=1`, price 1 Star, `BILLING_ENFORCE=1`; api healthy, `/health/ready` 200 `postgres`, public URL 200; board `c9544a05-…` remains entitled until `2027-01-08T20:20:50Z` |
-| `npm test` (`vitest run`) | 26 files (25 executed, 1 PG-gated), **190 passed**, 11 PG skipped |
+| admin moderation queue (2026-12-11) | admin-only `GET /v1/boards/:id/moderation` lists pending, unexpired Publications; the Mini App shows a «На проверке» panel in «Мои» and approves from it; unit **191 passed / 11 skipped**, e2e **15 passed**, server/web builds ok, spec lint **21/21**, sidecars **21/21**; visual screenshots at 234/312/375/768 showed 0 overflow and no clipped link/admin controls; deployed in the next row |
+| `npm test` (`vitest run`) | 26 files (25 executed, 1 PG-gated), **191 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -75,9 +76,9 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 190 default SQLite/unit/API tests across 26 executed files; plus
+Test breakdown: 191 default SQLite/unit/API tests across 26 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
-against the local `postgres:16-alpine`). Playwright browser e2e is 14 passed.
+against the local `postgres:16-alpine`). Playwright browser e2e is 15 passed.
 
 No linter is configured yet; `tsc --noEmit` is the static gate. Commits
 `7efa1aa`, `3fb9f73`, `9b11673`, `f5539c3`, `ce590b9` and `13719c0` contain the
@@ -122,7 +123,8 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
 - `CL-SPEC-0005 Backfill`: local import service with counters
   (read/skipped/link/duplicate/expired/published/errors), idempotent repeats,
   expired history not published and not charged to quota.
-- `CL-SPEC-0006 Catalog`: canonical-URL dedupe (newest active occurrence),
+- `CL-SPEC-0006 Catalog`: administrator moderation queue for pending
+  Publications, approve-to-catalog and a «На проверке» panel; canonical-URL dedupe (newest active occurrence),
   visibility filter (active, not expired, source not unavailable), keyset
   pagination, q search, favorites, mine, admin hide/approve.
 - `CL-SPEC-0009 Portability`: admin `GET /v1/boards/:id/export` returns a

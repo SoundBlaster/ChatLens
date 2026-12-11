@@ -578,6 +578,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
     };
   });
 
+  app.get("/v1/boards/:id/moderation", async (request, reply) => {
+    const board = await options.repo.getBoard((request.params as { id: string }).id);
+    if (!board) return fail(reply, 404, "not_found", "Board not found");
+    if (!(await ensurePaidAdmin(request, board))) {
+      return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
+    }
+    const items = await options.repo.listModerationQueue(board.id, now());
+    return { items: items.map(publicListing) };
+  });
+
   app.get("/v1/boards/:id/mine", async (request, reply) => {
     const board = await options.repo.getBoard((request.params as { id: string }).id);
     if (!board) return fail(reply, 404, "not_found", "Board not found");

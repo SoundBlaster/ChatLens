@@ -957,6 +957,18 @@ code {
   }
 }
 
+@media (max-width: 360px) {
+  .card__link {
+    justify-content: flex-start;
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+
+  .card__linkHost {
+    display: none;
+  }
+}
+
 @media (max-width: 280px) {
   .boardChoice {
     gap: 8px;

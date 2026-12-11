@@ -685,6 +685,15 @@ export class SqliteRepository implements Repository {
     return rows.map(toListing);
   }
 
+  async listModerationQueue(boardId: string, now: Date): Promise<Listing[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM publications WHERE board_id = ? AND visibility = 'pending' AND expires_at > ? ORDER BY source_date DESC LIMIT 200",
+      )
+      .all(boardId, now.toISOString()) as Row[];
+    return rows.map(toListing);
+  }
+
   async setVisibility(boardId: string, id: string, visibility: Visibility): Promise<boolean> {
     const result = this.db
       .prepare("UPDATE publications SET visibility = ?, updated_at = ? WHERE board_id = ? AND id = ?")

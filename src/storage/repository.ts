@@ -194,6 +194,7 @@ export interface Repository {
     now: Date,
   ): Promise<{ imported: number; skipped: number }>;
   listMine(boardId: string, authorKey: string, now: Date): Promise<Listing[]>;
+  listModerationQueue(boardId: string, now: Date): Promise<Listing[]>;
   setVisibility(boardId: string, id: string, visibility: Visibility): Promise<boolean>;
 
   enqueueEnrichment(input: EnqueueEnrichmentInput): Promise<void>;
