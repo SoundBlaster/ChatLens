@@ -10,12 +10,18 @@ import {
 import { emptyEntity } from "./metadata.js";
 import { safeFetch } from "./safe-fetch.js";
 
-function existingTitle(entity: Entity | undefined, url: string): string | null {
+function existingTitle(
+  entity: Entity | undefined,
+  url: string,
+  genericLabels: readonly string[],
+): string | null {
   if (!entity) return null;
   const value = (entity as { title?: unknown }).title;
   if (typeof value !== "string") return null;
   const title = value.trim();
   if (title === "" || title === url || /https?:\/\//i.test(title)) return null;
+  const label = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  if (genericLabels.includes(label)) return null;
   return title;
 }
 
@@ -81,7 +87,7 @@ export async function enrichOzon(
   request: EnrichRequest,
   fetcher: SafeFetcher,
 ): Promise<EnrichResult> {
-  const keepTitle = existingTitle(request.existingEntity, request.url);
+  const keepTitle = existingTitle(request.existingEntity, request.url, ["ozon", "озон"]);
   let productUrl = request.url;
   try {
     const parsed = new URL(request.url);
@@ -119,7 +125,11 @@ export async function enrichOzon(
 }
 
 export async function enrichWildberries(request: EnrichRequest): Promise<EnrichResult> {
-  const keepTitle = existingTitle(request.existingEntity, request.url);
+  const keepTitle = existingTitle(request.existingEntity, request.url, [
+    "wb",
+    "wildberries",
+    "вайлдберриз",
+  ]);
   const id = wildberriesProductId(request.url);
   const title = keepTitle ?? (id ? `Wildberries #${id}` : null);
   return {

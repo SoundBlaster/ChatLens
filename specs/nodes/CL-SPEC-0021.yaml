@@ -28,7 +28,7 @@ acceptance:
 - Wildberries product URLs recognize the catalog id; the adapter makes no anti-bot page or catalog API
   request and falls back to the message title hint or `Wildberries id <id>`.
 - Other hosts keep using the generic Open Graph/JSON-LD adapter without behavior changes.
-- A non-URL message title hint is preserved when a domain adapter has no better title.
+- A non-URL, non-generic-label message title hint is preserved when a domain adapter has no better title.
 - Only allowlisted HTTPS hosts are requested. A short-link redirect target is parsed but not fetched;
   no cookies, credentials, CAPTCHA solving or anti-bot bypass is introduced.
 - A blocked or timed-out source maps to `unknown`; only explicit 404/410 maps to `unavailable`.

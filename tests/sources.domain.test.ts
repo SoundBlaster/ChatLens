@@ -145,6 +145,29 @@ describe("domain adapters", () => {
     expect(result.entity).toMatchObject({ title: "Wildberries #17426551" });
   });
 
+  it("replaces a generic Wildberries label hint with the id fallback", async () => {
+    const { fetcher } = fakeFetcher(SAFE_REDIRECT);
+    const url = "https://www.wildberries.ru/catalog/17426551/detail.aspx";
+    const result = await new DomainSourceAdapter(fetcher).enrich({
+      url,
+      allowedDomains: ["wildberries.ru"],
+      template: "product_v1",
+      existingEntity: normalizeEntity("product_v1", { title: "Wb" }),
+    });
+    expect(result.entity).toMatchObject({ title: "Wildberries #17426551" });
+  });
+
+  it("replaces a generic Ozon label hint with the slug title", async () => {
+    const { fetcher } = fakeFetcher(SAFE_REDIRECT);
+    const result = await new DomainSourceAdapter(fetcher).enrich({
+      url: "https://www.ozon.ru/product/test-product-12345/",
+      allowedDomains: ["ozon.ru"],
+      template: "product_v1",
+      existingEntity: normalizeEntity("product_v1", { title: "Озон" }),
+    });
+    expect(result.entity).toMatchObject({ title: "Test product" });
+  });
+
   it("preserves an existing Wildberries title hint", async () => {
     const { fetcher } = fakeFetcher(SAFE_REDIRECT);
     const result = await new DomainSourceAdapter(fetcher).enrich({
