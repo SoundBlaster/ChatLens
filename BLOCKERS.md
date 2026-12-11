@@ -37,16 +37,13 @@ or explicitly deferred.
   `card.wb.ru` are not fetched because they return anti-bot challenges, and
   prices remain null. Official seller APIs are a future option only with
   operator credentials.
+- **B7 Billing enforcement/rate limiting**: auth, import and per-host source
+  fetches are rate limited (`AUTH_RATE_LIMIT`, `IMPORT_RATE_LIMIT`,
+  `SOURCE_FETCH_RATE_LIMIT`; 429 + `Retry-After`). CSRF is not applicable while
+  sessions stay bearer-only. `BILLING_ENFORCE=1` is enabled in production as of
+  2026-12-11; the existing Board remains entitled until `2027-01-08`.
 
 ## Open blockers (operational)
-
-### O1 — Billing enforcement decision
-Rate limiting is implemented for auth, import and per-host source fetches
-(`AUTH_RATE_LIMIT`, `IMPORT_RATE_LIMIT`, `SOURCE_FETCH_RATE_LIMIT`; 429 +
-`Retry-After`). CSRF is not applicable because sessions are bearer tokens, not
-cookies. `BILLING_ENFORCE=0` remains intentional until the operator decides to
-enable enforcement after the live smoke; this is an operational decision, not a
-missing technical control.
 
 ### O2 — Live refund smoke
 Refund recomputation and `scripts/billing-reconcile.ts` are implemented and

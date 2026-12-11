@@ -193,7 +193,8 @@ fuser -k 3001/tcp
   поддомены разрешаются суффиксным совпадением. Изменение не пересматривает уже
   опубликованные карточки.
 - При `BILLING_ENABLED=1` админ видит панель «Оплата доски»: статус, цену,
-  кнопки счёта и обновления. `BILLING_ENFORCE=0` оставляет доступ открытым для
+  кнопки счёта и обновления. С 2026-12-11 в проде `BILLING_ENFORCE=1`; локально
+  `BILLING_ENFORCE=0` оставляет доступ открытым для
   тестирования; `1` включает read-only/closed.
 - Локальная авторизация: Telegram user id + admin-toggle (localStorage). В реальном
   WebApp initData уходит в `/v1/auth/telegram` и возвращает bearer-токен.
@@ -309,9 +310,9 @@ cert sync, Stars billing backend/webhook + refund reconciliation CLI.
 
 Webhook mode включён в production, `setWebhook` принят, `pending_update_count=0`;
 live webhook ingestion проверен на Avito-публикации. Stars billing/entitlement
-реализован и проверен live-платежом 1 XTR; `BILLING_ENFORCE=0` оставлен
-намеренно. Rate limiting реализован, CSRF не применим к bearer-сессии. Осталось:
-  решение об enforcement после live-проверки, live refund smoke,
+реализован и проверен live-платежом 1 XTR; `BILLING_ENFORCE=1` включён в проде
+2026-12-11 после появления rate limiting. CSRF не применим к bearer-сессии.
+Осталось: live refund smoke,
 recurring-подписки. При сбое `sendMessage` job
 уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
 TTL/status публикации, membership и лимит `max_active_per_author` (при полной

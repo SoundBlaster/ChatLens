@@ -49,6 +49,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | rate limits + favorites race (2026-12-11) | fixed-window limits for auth (per user), import/import-bundle (per Board+user) and per-host source fetch; excess returns 429 + `Retry-After` (fetch maps to `unknown`), env-tunable, in-memory per process; favorites tab now ignores stale list responses after removal; unit **190 passed / 11 skipped**, e2e **14 passed**, server/web builds ok, spec lint **21/21**, sidecars **21/21**; deployed after top-up in the next rows |
 | rate-limit deploy attempt (2026-12-11) | initially blocked: VPS `46.229.214.241` accepted TCP 22/443 but SSH closed before the banner and HTTPS returned `unexpected eof`; rsync retried 4/4 without syncing files |
 | prod rate-limit deploy (2026-12-11) | after top-up and reboot, commit `3f8ce98` deployed; `api` healthy, `/health/ready` 200 `postgres`, data `1/11/1`, public assets `index-CC_PSNVl.css` + `index-D29hxbys.js`, public URL 200; container `dist` contains `AUTH_RATE_LIMIT`, `SOURCE_FETCH_RATE_LIMIT` and `rate_limited` |
+| prod billing enforcement (2026-12-11) | `./scripts/set-prod-billing.sh enforce 1`; `BILLING_ENABLED=1`, price 1 Star, `BILLING_ENFORCE=1`; api healthy, `/health/ready` 200 `postgres`, public URL 200; board `c9544a05-…` remains entitled until `2027-01-08T20:20:50Z` |
 | `npm test` (`vitest run`) | 26 files (25 executed, 1 PG-gated), **190 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -426,12 +427,12 @@ subscriptions/outbox/bot delivery backend, Mini App «Подписки», «Пр
 administrator allowlist UI, live webhook ingestion, Stars billing MVP.
 
 `CL-SPEC-0008` is complete for the MVP (6/6 evidence). Production billing is
-enabled at 1 Star with `BILLING_ENFORCE=0`; this is an operational staging
-choice, not an open acceptance criterion.
+enabled at 1 Star with `BILLING_ENFORCE=1` since 2026-12-11; auth/import/fetch
+rate limits are live, and the board is entitled until `2027-01-08T20:20:50Z`.
 
 Next:
-1. Rate limiting is implemented; CSRF is not applicable to bearer sessions.
-   Decide whether to enable `BILLING_ENFORCE=1` after the live smoke.
+1. Billing enforcement is on and rate limiting is live; monitor 429s, entitlement
+   expiry and the refund reconciliation path.
 2. Run a live refund smoke only with operator approval.
 3. Keep the 9 nodes above the 5-criterion atomicity gate as-is for now
    (operator decision, 2026-12-10); revisit only if graph tooling requires it.
