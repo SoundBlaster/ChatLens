@@ -42,9 +42,11 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | shared-source spec update (2026-12-10) | added `CL-SPEC-0019` (multi-Board source routing) and `CL-SPEC-0020` (Mini App board selection); reconciled `CL-SPEC-0001/0002/0003/0004/0006/0007/0008/0010/0011/0013`; YAML lint 20/20; sidecars 20/20; targeted graph next-move for 0019/0020 returns `refinement_ready` with no gate blockers |
 | shared-source routing backend (2026-12-10) | `findBoardsByChat`, non-unique source lookup, per-Board ingestion fan-out, board-scoped edits/idempotency; `CL-SPEC-0002/0004/0019` evidence updated; unit **165 passed / 11 skipped**, PG **11 passed** on a throwaway database, e2e **9 passed**, build ok, spec lint **20/20** |
 | board selection + picker (2026-12-10) | authenticated source discovery, access filtering, non-leaking direct Board errors, single-Board auto-open, multi-Board bottom-sheet picker, explicit deep-link precedence, board-scoped switch reset; unit **170 passed / 11 skipped**, e2e **14 passed**, server/web builds ok, spec lint **20/20**, sidecars **20/20**; fallback screenshots 234/312/375/768 showed 0 overflow and >=44px targets (Docker screenshot workflow unavailable: `/var/run/docker.sock` permission denied) |
-| link-only Ozon/Wildberries adapters (2026-12-10) | `CL-SPEC-0021` implemented: one safe Ozon short-link redirect with slug title, raw URL hints replaced, Wildberries catalog-id fallback with no page/API fetch, generic Open Graph preserved; existing message title passed to adapters; unit **182 passed / 11 skipped**, e2e **14 passed**, server build ok, spec lint **21/21**, sidecars **21/21**; deployed in the next row |
+| link-only Ozon/Wildberries adapters (2026-12-10) | `CL-SPEC-0021` implemented: one safe Ozon short-link redirect with slug title, URL-containing and generic-label hints replaced, Wildberries catalog-id fallback with no page/API fetch, generic Open Graph preserved; existing message title passed to adapters; unit **184 passed / 11 skipped**, e2e **14 passed**, server build ok, spec lint **21/21**, sidecars **21/21**; deployed in the next rows |
 | prod link-only adapters deploy (2026-12-11) | commit `0f2a047`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 9 publications / 1 payment`; public assets unchanged `index-CC_PSNVl.css` + `index-CnEhS2XL.js`; public URL 200; `api` healthy |
-| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **182 passed**, 11 PG skipped |
+| prod title-hint fix deploy (2026-12-11) | commits `cd65ad9..835b7ab`; api/web rebuilt and recreated; the script's combined data check hit a transient SSH close, but manual `/health/ready` 200 `postgres`, data `1/11/1`, public URL 200 and `api` healthy were verified |
+| live Ozon/WB link smoke (2026-12-11) | message 30 Ozon `/t/MCjcdcO` re-enriched to `Konstruktor keramicheskiy iz kirpichikov...` from the redirect slug, `unknown`, price null; message 31 Wildberries `/catalog/1031386046/` re-enriched to `Wildberries #1031386046`, `unknown`, no page/API request; both jobs `done` |
+| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **184 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -69,7 +71,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 182 default SQLite/unit/API tests across 24 executed files; plus
+Test breakdown: 184 default SQLite/unit/API tests across 24 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
 against the local `postgres:16-alpine`). Playwright browser e2e is 14 passed.
 
@@ -243,11 +245,14 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   title or `Wildberries id <id>`. Bare URL title hints are replaced, blocked or
   timed-out sources stay `unknown`, 404/410 sources are `unavailable`, and other
   hosts keep the generic Open Graph/JSON-LD adapter. The worker now passes the
-  existing entity into adapters. Commands: `npm run typecheck`, `npm test`
-  (**182 passed / 11 skipped**), `npx playwright test` (**14 passed**),
+  existing entity into adapters. URL-containing hints and generic `Ozon`/`Wb`
+  labels are replaced; a normal message title is kept. Commands:
+  `npm run typecheck`, `npm test` (**184 passed / 11 skipped**),
+  `npx playwright test` (**14 passed**),
   `npm run build`, YAML lint (**21/21 passed**), sidecars
-  (**21/21 SHA-256 matched**). Deployed to production on 2026-12-11 from
-  commit `0f2a047`; `/health/ready` returned 200 `postgres`.
+  (**21/21 SHA-256 matched**). Deployed to production on 2026-12-11
+  (`0f2a047`, `cd65ad9`, `835b7ab`); live Ozon and Wildberries links re-enriched
+  to the slug title and `Wildberries #1031386046` respectively.
 - Shared-source specs (2026-12-10): added `CL-SPEC-0019` for explicit
   `SourceBinding` records, one source feeding several Boards, per-Board
   allowlist routing, idempotent fan-out, board-scoped edits and unmatched-event
