@@ -1,6 +1,6 @@
 # STATUS
 
-Date: 2026-12-10
+Date: 2026-12-11
 Mode: local default fake webhook + fake membership headers; production real Telegram (webhook + `getChatMember`)
 Runtime: Node 22.23.5, strict TypeScript, Fastify 5.6.2
 Storage: PostgreSQL (`pg`) when `DATABASE_URL` is set; SQLite (`node:sqlite`) fallback for zero-dependency local runs and tests
@@ -42,7 +42,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | shared-source spec update (2026-12-10) | added `CL-SPEC-0019` (multi-Board source routing) and `CL-SPEC-0020` (Mini App board selection); reconciled `CL-SPEC-0001/0002/0003/0004/0006/0007/0008/0010/0011/0013`; YAML lint 20/20; sidecars 20/20; targeted graph next-move for 0019/0020 returns `refinement_ready` with no gate blockers |
 | shared-source routing backend (2026-12-10) | `findBoardsByChat`, non-unique source lookup, per-Board ingestion fan-out, board-scoped edits/idempotency; `CL-SPEC-0002/0004/0019` evidence updated; unit **165 passed / 11 skipped**, PG **11 passed** on a throwaway database, e2e **9 passed**, build ok, spec lint **20/20** |
 | board selection + picker (2026-12-10) | authenticated source discovery, access filtering, non-leaking direct Board errors, single-Board auto-open, multi-Board bottom-sheet picker, explicit deep-link precedence, board-scoped switch reset; unit **170 passed / 11 skipped**, e2e **14 passed**, server/web builds ok, spec lint **20/20**, sidecars **20/20**; fallback screenshots 234/312/375/768 showed 0 overflow and >=44px targets (Docker screenshot workflow unavailable: `/var/run/docker.sock` permission denied) |
-| link-only Ozon/Wildberries adapters (2026-12-10) | `CL-SPEC-0021` implemented: one safe Ozon short-link redirect with slug title, raw URL hints replaced, Wildberries catalog-id fallback with no page/API fetch, generic Open Graph preserved; existing message title passed to adapters; unit **182 passed / 11 skipped**, e2e **14 passed**, server build ok, spec lint **21/21**, sidecars **21/21**; not deployed |
+| link-only Ozon/Wildberries adapters (2026-12-10) | `CL-SPEC-0021` implemented: one safe Ozon short-link redirect with slug title, raw URL hints replaced, Wildberries catalog-id fallback with no page/API fetch, generic Open Graph preserved; existing message title passed to adapters; unit **182 passed / 11 skipped**, e2e **14 passed**, server build ok, spec lint **21/21**, sidecars **21/21**; deployed in the next row |
+| prod link-only adapters deploy (2026-12-11) | commit `0f2a047`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 9 publications / 1 payment`; public assets unchanged `index-CC_PSNVl.css` + `index-CnEhS2XL.js`; public URL 200; `api` healthy |
 | `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **182 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
@@ -245,7 +246,8 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
   existing entity into adapters. Commands: `npm run typecheck`, `npm test`
   (**182 passed / 11 skipped**), `npx playwright test` (**14 passed**),
   `npm run build`, YAML lint (**21/21 passed**), sidecars
-  (**21/21 SHA-256 matched**). Not deployed yet.
+  (**21/21 SHA-256 matched**). Deployed to production on 2026-12-11 from
+  commit `0f2a047`; `/health/ready` returned 200 `postgres`.
 - Shared-source specs (2026-12-10): added `CL-SPEC-0019` for explicit
   `SourceBinding` records, one source feeding several Boards, per-Board
   allowlist routing, idempotent fan-out, board-scoped edits and unmatched-event
