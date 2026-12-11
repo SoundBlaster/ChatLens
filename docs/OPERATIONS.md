@@ -102,6 +102,14 @@ fuser -k 3001/tcp
 - Чтобы включить реальный доступ: `TELEGRAM_FAKE_AUTH=0` + `SESSION_SECRET`, клиент
   получает токен из initData и шлёт `Authorization: Bearer …`. Для Mini App всё равно
   нужен публичный HTTPS URL (см. §9).
+- Rate limits (in-memory, на процесс): auth — `AUTH_RATE_LIMIT=20` за
+  `AUTH_RATE_WINDOW_SECONDS=60` на Telegram user; import/import-bundle —
+  `IMPORT_RATE_LIMIT=5` за `IMPORT_RATE_WINDOW_SECONDS=60` на Board+user; source
+  fetch — `SOURCE_FETCH_RATE_LIMIT=60` за `SOURCE_FETCH_RATE_WINDOW_SECONDS=60` на
+  host. Превышение → `429 rate_limited` + `Retry-After`; fetch → `unknown`.
+  Перезапуск сбрасывает счётчики; при нескольких API-репликах нужен общий store.
+- CSRF не применяется: сессия — `Authorization: Bearer` из localStorage, cookie
+  сессий нет. Если появятся cookie-сессии, добавить CSRF-токен и SameSite.
 
 ## 6. Поведение данных
 
@@ -302,7 +310,8 @@ cert sync, Stars billing backend/webhook + refund reconciliation CLI.
 Webhook mode включён в production, `setWebhook` принят, `pending_update_count=0`;
 live webhook ingestion проверен на Avito-публикации. Stars billing/entitlement
 реализован и проверен live-платежом 1 XTR; `BILLING_ENFORCE=0` оставлен
-намеренно. Осталось: rate limiting/CSRF перед enforcement, live refund smoke,
+намеренно. Rate limiting реализован, CSRF не применим к bearer-сессии. Осталось:
+  решение об enforcement после live-проверки, live refund smoke,
 recurring-подписки. При сбое `sendMessage` job
 уходит в retry/failed. Если уведомление не пришло: проверить `enabled`, фильтр,
 TTL/status публикации, membership и лимит `max_active_per_author` (при полной

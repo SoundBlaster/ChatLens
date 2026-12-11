@@ -8,7 +8,8 @@ import {
   type SourceAdapter,
 } from "./adapter.js";
 import { emptyEntity } from "./metadata.js";
-import { safeFetch } from "./safe-fetch.js";
+import { safeFetch, type SafeFetchResult } from "./safe-fetch.js";
+import { FixedWindowRateLimiter, type RateLimitPolicy } from "../rate-limit.js";
 
 function existingTitle(
   entity: Entity | undefined,
@@ -158,6 +159,16 @@ export class DomainSourceAdapter implements SourceAdapter {
   }
 }
 
-export function createSourceAdapter(): SourceAdapter {
-  return new DomainSourceAdapter();
+export interface DomainAdapterOptions {
+  fetcher?: SafeFetcher;
+  fetchRateLimit?: RateLimitPolicy;
+}
+
+export function createSourceAdapter(options: DomainAdapterOptions = {}): SourceAdapter {
+  if (options.fetcher) return new DomainSourceAdapter(options.fetcher);
+  const limiter = new FixedWindowRateLimiter();
+  const rateLimit = options.fetchRateLimit ?? { limit: 60, windowMs: 60_000 };
+  const fetcher: SafeFetcher = (url, fetchOptions): Promise<SafeFetchResult> =>
+    safeFetch(url, { ...fetchOptions, rateLimiter: limiter, rateLimit });
+  return new DomainSourceAdapter(fetcher);
 }

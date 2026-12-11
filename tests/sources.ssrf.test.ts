@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FixedWindowRateLimiter } from "../src/rate-limit.js";
 import { GenericSourceAdapter } from "../src/sources/adapter.js";
 import {
   fixedLookup,
@@ -102,6 +103,27 @@ describe("safeFetch", () => {
         transport: transport(() => ({ status: 200, headers: {}, body: "" })),
       }),
     ).rejects.toBeInstanceOf(SsrfError);
+  });
+
+  it("rate limits repeated fetches to the same host", async () => {
+    let calls = 0;
+    const limiter = new FixedWindowRateLimiter(() => 0);
+    const options = {
+      allowedDomains: ["example.com"],
+      resolver: resolver({ "example.com": PUBLIC }),
+      rateLimiter: limiter,
+      rateLimit: { limit: 1, windowMs: 60_000 },
+      transport: transport(() => {
+        calls += 1;
+        return { status: 200, headers: {}, body: "ok" };
+      }),
+    };
+
+    await expect(safeFetch("https://example.com/a", options)).resolves.toMatchObject({ status: 200 });
+    await expect(safeFetch("https://example.com/b", options)).rejects.toThrow(
+      "fetch rate limit exceeded",
+    );
+    expect(calls).toBe(1);
   });
 
   it("rejects a redirect to a private address or a disallowed host", async () => {

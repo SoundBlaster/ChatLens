@@ -46,7 +46,8 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | prod link-only adapters deploy (2026-12-11) | commit `0f2a047`; api/web rebuilt; `/health/ready` 200 `postgres`; data `1 board / 9 publications / 1 payment`; public assets unchanged `index-CC_PSNVl.css` + `index-CnEhS2XL.js`; public URL 200; `api` healthy |
 | prod title-hint fix deploy (2026-12-11) | commits `cd65ad9..835b7ab`; api/web rebuilt and recreated; the script's combined data check hit a transient SSH close, but manual `/health/ready` 200 `postgres`, data `1/11/1`, public URL 200 and `api` healthy were verified |
 | live Ozon/WB link smoke (2026-12-11) | message 30 Ozon `/t/MCjcdcO` re-enriched to `Konstruktor keramicheskiy iz kirpichikov...` from the redirect slug, `unknown`, price null; message 31 Wildberries `/catalog/1031386046/` re-enriched to `Wildberries #1031386046`, `unknown`, no page/API request; both jobs `done` |
-| `npm test` (`vitest run`) | 24 files (23 executed, 1 PG-gated), **184 passed**, 11 PG skipped |
+| rate limits + favorites race (2026-12-11) | fixed-window limits for auth (per user), import/import-bundle (per Board+user) and per-host source fetch; excess returns 429 + `Retry-After` (fetch maps to `unknown`), env-tunable, in-memory per process; favorites tab now ignores stale list responses after removal; unit **190 passed / 11 skipped**, e2e **14 passed**, server/web builds ok, spec lint **21/21**, sidecars **21/21**; deployed in the next row |
+| `npm test` (`vitest run`) | 26 files (25 executed, 1 PG-gated), **190 passed**, 11 PG skipped |
 | telegram connectivity | `api.telegram.org` reachable from host and from the `chatlens` container (HTTP 200) after system VPN |
 | real Telegram polling smoke | bot `@ChatBoardsBot`; group `ChatBoards Group` (`-1005766606506`); `getMe` ok, update `196538520` ingested as active `https://hh.ru/vacancy/123` and shown in the catalog |
 | server deploy (Timeweb `46.229.214.241`) | `chatlens-prod` db/api/web healthy on PostgreSQL; board `c9544a05-…`; server polling ingested real `https://hh.ru/vacancy/1234`; bearer session + `getChatMember` → 200, no auth → 401 (`TELEGRAM_FAKE_AUTH=0`) |
@@ -71,7 +72,7 @@ Dependencies pinned with `--save-exact`; `package-lock.json` present.
 | built-server smoke on `:3011` (SQLite) | board 201, webhook 200 (`inserted:1`), listings 200 (1 item, no `authorKey`/`messageId` leaked) |
 | `docker compose up -d --build` | **verified**: `db` (postgres:16-alpine) healthy + `chatlens-local-chatlens-1` `Up (healthy)`; `/health/ready` → `engine: postgres`; smoke: board 201, webhook `inserted:1`, listings 1, export `bundle_schema_version:1`, import-bundle `imported:1` then `imported:0/skipped:1`; DB rows `boards=2, publications=2, board_configs=2` |
 
-Test breakdown: 184 default SQLite/unit/API tests across 24 executed files; plus
+Test breakdown: 190 default SQLite/unit/API tests across 26 executed files; plus
 `storage.pg` 11 gated by `TEST_DATABASE_URL` (skipped by default; 11 passed
 against the local `postgres:16-alpine`). Playwright browser e2e is 14 passed.
 
@@ -99,7 +100,9 @@ cross with an optically centered SVG icon and was deployed on 2026-12-10.
 - `CL-SPEC-0003 Access/identity`: optional `TELEGRAM_MODE=webhook` registration
   (`setWebhook`, explicit HTTPS URL/secret, allowed updates) with the existing
   secret-validated webhook route; polling remains available.
-- `CL-SPEC-0003 Access/identity`: initData HMAC + constant-time compare, stale
+- `CL-SPEC-0003 Access/identity`: fixed-window rate limits for auth, import and
+  source fetch (`429` + `Retry-After`; per-host fetch exhaustion maps to
+  `unknown`), plus initData HMAC + constant-time compare, stale
   (`>300s`) and forged rejection; bearer session issuance (HMAC token, TTL 1h)
   from `/v1/auth/telegram`; member gate via `getChatMember` (cache 60s) and admin
   gate via uncached read when `TELEGRAM_FAKE_AUTH=0`; local fake headers remain
@@ -425,7 +428,8 @@ enabled at 1 Star with `BILLING_ENFORCE=0`; this is an operational staging
 choice, not an open acceptance criterion.
 
 Next:
-1. Add rate limiting/CSRF, then decide whether to enable `BILLING_ENFORCE=1`.
+1. Rate limiting is implemented; CSRF is not applicable to bearer sessions.
+   Decide whether to enable `BILLING_ENFORCE=1` after the live smoke.
 2. Run a live refund smoke only with operator approval.
 3. Keep the 9 nodes above the 5-criterion atomicity gate as-is for now
    (operator decision, 2026-12-10); revisit only if graph tooling requires it.
@@ -438,8 +442,8 @@ for operations.
 
 ## Open operational gaps
 
-- Rate limiting and CSRF protection are not implemented; do not enable
-  `BILLING_ENFORCE=1` until they are.
+- Rate limiting is in-memory per API process; a multi-replica deployment needs a
+  shared limiter. CSRF is not applicable while sessions stay bearer-only.
 - A live Stars refund smoke has not been run; reconciliation code and tests exist.
 - A true multi-process concurrent quota race test has not been run; Postgres uses
   a board-row lock, SQLite uses a single connection.

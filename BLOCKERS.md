@@ -1,6 +1,6 @@
 # BLOCKERS / decisions needed
 
-Last reviewed: 2026-12-09.
+Last reviewed: 2026-12-11.
 
 `CL-SPEC-0008 Billing and Entitlement` is complete for the MVP: one-time Stars
 payment, 30-day entitlement, replay/amount/payer checks, refund recomputation,
@@ -40,10 +40,13 @@ or explicitly deferred.
 
 ## Open blockers (operational)
 
-### O1 — Rate limiting/CSRF before enforcement
-`BILLING_ENFORCE=0` is intentional in production. Turn it to `1` only after
-rate limiting and CSRF protection are implemented and tested for public routes.
-This is the main release blocker, not a defect in billing.
+### O1 — Billing enforcement decision
+Rate limiting is implemented for auth, import and per-host source fetches
+(`AUTH_RATE_LIMIT`, `IMPORT_RATE_LIMIT`, `SOURCE_FETCH_RATE_LIMIT`; 429 +
+`Retry-After`). CSRF is not applicable because sessions are bearer tokens, not
+cookies. `BILLING_ENFORCE=0` remains intentional until the operator decides to
+enable enforcement after the live smoke; this is an operational decision, not a
+missing technical control.
 
 ### O2 — Live refund smoke
 Refund recomputation and `scripts/billing-reconcile.ts` are implemented and

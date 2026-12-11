@@ -10,6 +10,12 @@ import { configureTelegramWebhook } from "./telegram/webhook-setup.js";
 import { runWorker } from "./worker/enrichment.js";
 import { runNotificationWorker } from "./worker/notifications.js";
 import { createBillingService, loadBillingSettings } from "./services/billing.js";
+import { FixedWindowRateLimiter } from "./rate-limit.js";
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -42,9 +48,26 @@ const billing =
         log: (line) => console.log(line),
       })
     : undefined;
+const rateLimiter = new FixedWindowRateLimiter();
+const rateLimit = {
+  auth: {
+    limit: positiveInt(process.env.AUTH_RATE_LIMIT, 20),
+    windowMs: positiveInt(process.env.AUTH_RATE_WINDOW_SECONDS, 60) * 1000,
+  },
+  import: {
+    limit: positiveInt(process.env.IMPORT_RATE_LIMIT, 5),
+    windowMs: positiveInt(process.env.IMPORT_RATE_WINDOW_SECONDS, 60) * 1000,
+  },
+};
+const fetchRateLimit = {
+  limit: positiveInt(process.env.SOURCE_FETCH_RATE_LIMIT, 60),
+  windowMs: positiveInt(process.env.SOURCE_FETCH_RATE_WINDOW_SECONDS, 60) * 1000,
+};
 const app = buildApp({
   repo,
   webhookSecret,
+  rateLimiter,
+  rateLimit,
   ...(botToken ? { botToken } : {}),
   sessionSecret,
   fakeAuth,
@@ -64,7 +87,7 @@ let notificationWorkerStarted = false;
 if (process.env.ENRICHMENT_WORKER === "1") {
   void runWorker({
     repo,
-    adapter: createSourceAdapter(),
+    adapter: createSourceAdapter({ fetchRateLimit }),
     signal: workerController.signal,
     log: (line) => app.log.info(line),
   });

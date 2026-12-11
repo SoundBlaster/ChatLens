@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { api, authHeaders } from "./api";
 import Rules from "./Rules";
@@ -445,6 +445,7 @@ export default function App(): JSX.Element {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [items, setItems] = useState<Listing[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
+  const listRequestRef = useRef(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -740,6 +741,7 @@ export default function App(): JSX.Element {
 
   async function refreshLists(mode: "reset" | "more" = "reset"): Promise<void> {
     if (!boardId || tab === "subscriptions" || tab === "rules") return;
+    const requestId = ++listRequestRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -755,6 +757,7 @@ export default function App(): JSX.Element {
         const page = await api<ListingsPage>(`/v1/boards/${boardId}/listings?${params}`, {
           headers,
         });
+        if (requestId !== listRequestRef.current) return;
         setItems((current) => (mode === "more" ? [...current, ...page.items] : page.items));
         setNextCursor(page.nextCursor);
       } else {
@@ -762,6 +765,7 @@ export default function App(): JSX.Element {
         const data = await api<{ items: Listing[] }>(`/v1/boards/${boardId}/${endpoint}`, {
           headers,
         });
+        if (requestId !== listRequestRef.current) return;
         setItems(data.items);
         setNextCursor(null);
       }
@@ -896,6 +900,7 @@ export default function App(): JSX.Element {
       return updated;
     });
     if (!next && tab === "favorites") {
+      listRequestRef.current += 1;
       setItems((current) => current.filter((listing) => listing.id !== item.id));
     }
     try {

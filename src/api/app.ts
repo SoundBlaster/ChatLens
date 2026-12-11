@@ -26,6 +26,11 @@ import type {
 import type { ChatMemberStatus } from "../telegram/api.js";
 import type { BillingService } from "../services/billing.js";
 import { isAdminStatus, isMemberStatus } from "../telegram/membership.js";
+import {
+  FixedWindowRateLimiter,
+  type RateLimitDecision,
+  type RateLimitPolicy,
+} from "../rate-limit.js";
 
 export interface MembershipChecker {
   getStatus(chatId: string, userId: string | number): Promise<ChatMemberStatus | null>;
@@ -40,6 +45,11 @@ export interface AppOptions {
   fakeAuth?: boolean;
   membership?: MembershipChecker;
   billing?: BillingService;
+  rateLimiter?: FixedWindowRateLimiter;
+  rateLimit?: {
+    auth?: RateLimitPolicy;
+    import?: RateLimitPolicy;
+  };
   now?: () => Date;
   logger?: boolean;
 }
@@ -176,6 +186,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({ logger: options.logger ?? false });
   const fakeAuth = options.fakeAuth !== false;
   const session = options.sessionSecret ? new SessionService(options.sessionSecret) : undefined;
+  const rateLimiter =
+    options.rateLimiter ?? new FixedWindowRateLimiter(() => now().getTime());
+  const authRateLimit = options.rateLimit?.auth ?? { limit: 20, windowMs: 60_000 };
+  const importRateLimit = options.rateLimit?.import ?? { limit: 5, windowMs: 60_000 };
 
   const resolveUser = (request: FastifyRequest): string | null => {
     const authorization = header(request, "authorization");
@@ -219,6 +233,15 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return isAdminStatus(status);
   };
 
+  const rejectRateLimited = (
+    reply: FastifyReply,
+    decision: RateLimitDecision,
+    message: string,
+  ): FastifyReply => {
+    reply.header("retry-after", String(decision.retryAfterSeconds));
+    return fail(reply, 429, "rate_limited", message);
+  };
+
   const ensurePaidAdmin = async (request: FastifyRequest, board: Board): Promise<boolean> => {
     if (!billingActive(board)) return false;
     return ensureAdmin(request, board.chatId);
@@ -259,6 +282,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
     try {
       const result = verifyInitData(body.initData, options.botToken, now());
       const userId = result.user?.id ?? null;
+      const decision = rateLimiter.consume(`auth:${userId ?? request.ip}`, authRateLimit);
+      if (!decision.allowed) {
+        return rejectRateLimited(reply, decision, "Too many authentication attempts");
+      }
       if (session && userId !== null) {
         const issued = session.issue(userId);
         return {
@@ -445,6 +472,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!(await ensurePaidAdmin(request, board))) {
       return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
     }
+    const decision = rateLimiter.consume(
+      `import:${board.id}:${resolveUser(request) ?? request.ip}`,
+      importRateLimit,
+    );
+    if (!decision.allowed) {
+      return rejectRateLimited(reply, decision, "Too many import requests");
+    }
     const body = request.body as { records?: unknown } | undefined;
     if (!Array.isArray(body?.records) || body.records.length > 500) {
       return fail(reply, 422, "invalid_input", "records must be an array of at most 500 items");
@@ -486,6 +520,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!board) return fail(reply, 404, "not_found", "Board not found");
     if (!(await ensurePaidAdmin(request, board))) {
       return fail(reply, 403, "forbidden", "An active Administrator entitlement is required");
+    }
+    const decision = rateLimiter.consume(
+      `import:${board.id}:${resolveUser(request) ?? request.ip}`,
+      importRateLimit,
+    );
+    if (!decision.allowed) {
+      return rejectRateLimited(reply, decision, "Too many import requests");
     }
     const bundle = request.body as Record<string, unknown> | undefined;
     if (!bundle || bundle["bundle_schema_version"] !== 1) {

@@ -3,11 +3,19 @@ import type { IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { isAllowedHost } from "../domain/url.js";
+import type { FixedWindowRateLimiter, RateLimitPolicy } from "../rate-limit.js";
 
 export class SsrfError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SsrfError";
+  }
+}
+
+export class RateLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RateLimitError";
   }
 }
 
@@ -39,6 +47,8 @@ export interface SafeFetchOptions {
   transport?: HttpTransport;
   maxRedirects?: number;
   followRedirects?: boolean;
+  rateLimiter?: FixedWindowRateLimiter;
+  rateLimit?: RateLimitPolicy;
   timeoutMs?: number;
   maxBytes?: number;
   userAgent?: string;
@@ -205,6 +215,12 @@ export async function safeFetch(
     const host = current.hostname.toLowerCase();
     if (!isAllowedHost(host, options.allowedDomains)) {
       throw new SsrfError(`host is not allowed: ${host}`);
+    }
+    if (options.rateLimiter && options.rateLimit) {
+      const decision = options.rateLimiter.consume(`fetch:${host}`, options.rateLimit);
+      if (!decision.allowed) {
+        throw new RateLimitError(`fetch rate limit exceeded for ${host}`);
+      }
     }
     const addresses = await resolver.resolve(host);
     if (addresses.length === 0) throw new SsrfError(`host did not resolve: ${host}`);
