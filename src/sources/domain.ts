@@ -15,7 +15,7 @@ function existingTitle(entity: Entity | undefined, url: string): string | null {
   const value = (entity as { title?: unknown }).title;
   if (typeof value !== "string") return null;
   const title = value.trim();
-  if (title === "" || title === url || /^https?:\/\//i.test(title)) return null;
+  if (title === "" || title === url || /https?:\/\//i.test(title)) return null;
   return title;
 }
 

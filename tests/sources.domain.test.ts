@@ -78,14 +78,14 @@ describe("domain adapters", () => {
     expect(result.entity).toMatchObject({ title: "Some item", price_amount: null });
   });
 
-  it("replaces a raw URL title hint with the Ozon slug title", async () => {
+  it("replaces an Ozon title hint that contains the URL", async () => {
     const { fetcher } = fakeFetcher(SAFE_REDIRECT);
     const url = "https://ozon.ru/t/abc";
     const result = await new DomainSourceAdapter(fetcher).enrich({
       url,
       allowedDomains: ["ozon.ru"],
       template: "product_v1",
-      existingEntity: normalizeEntity("product_v1", { title: url }),
+      existingEntity: normalizeEntity("product_v1", { title: `Озон ${url}` }),
     });
     expect(result.entity).toMatchObject({ title: "Some item" });
   });
@@ -133,14 +133,14 @@ describe("domain adapters", () => {
     });
   });
 
-  it("replaces a raw URL Wildberries title hint with the id fallback", async () => {
+  it("replaces a Wildberries title hint that contains the URL", async () => {
     const { fetcher } = fakeFetcher(SAFE_REDIRECT);
     const url = "https://www.wildberries.ru/catalog/17426551/detail.aspx";
     const result = await new DomainSourceAdapter(fetcher).enrich({
       url,
       allowedDomains: ["wildberries.ru"],
       template: "product_v1",
-      existingEntity: normalizeEntity("product_v1", { title: url }),
+      existingEntity: normalizeEntity("product_v1", { title: `WB ${url}` }),
     });
     expect(result.entity).toMatchObject({ title: "Wildberries #17426551" });
   });

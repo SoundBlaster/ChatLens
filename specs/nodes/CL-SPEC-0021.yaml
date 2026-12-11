@@ -50,8 +50,8 @@ acceptance_evidence:
     fetch and returns the `Generic item` Open Graph title with `available` status.
 - criterion: A message title hint is preserved when a domain adapter has no better title.
   evidence: tests/sources.domain.test.ts `keeps the message title hint when Ozon is blocked` keeps `Мой
-    заголовок`; `replaces a raw URL title hint with the Ozon slug title` and `replaces a raw URL Wildberries
-    title hint with the id fallback` avoid keeping a bare URL as the title.
+    заголовок`; `replaces an Ozon title hint that contains the URL` and `replaces a Wildberries title
+    hint that contains the URL` avoid keeping a URL as the title.
 - criterion: Only allowlisted HTTPS hosts are requested. A short-link redirect target is parsed but not
     fetched; no cookies, credentials, CAPTCHA solving or anti-bot bypass is introduced.
   evidence: Ozon short links call the existing `safeFetch` with `followRedirects=false` and only parse
@@ -88,7 +88,7 @@ specification:
   - The returned `SourceStatus` is `unknown` when the real product metadata is blocked or absent; `unavailable`
     is reserved for explicit 404/410 from an attempted request.
   - An existing non-empty, non-URL title in the Publication takes precedence over a generated fallback
-    title; a bare URL hint is replaced.
+    title; a bare URL or URL-containing hint is replaced.
   - Unknown fields remain null; the adapter never guesses a price or currency.
   constraints:
   - Reuse `safeFetch`; never bypass host allowlists, DNS checks, redirect validation, TLS hostname checks,
