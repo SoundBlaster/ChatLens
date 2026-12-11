@@ -55,12 +55,13 @@ export async function processNextJob(
   }
 
   try {
+    const publication = await options.repo.getPublication(job.boardId, job.publicationId);
     const result = await options.adapter.enrich({
       url: job.url,
       allowedDomains: board.config.allowed_domains,
       template: board.config.entity_schema,
+      ...(publication ? { existingEntity: publication.entity } : {}),
     });
-    const publication = await options.repo.getPublication(job.boardId, job.publicationId);
     const entity = publication
       ? mergeEntity(publication.entity, result.entity)
       : result.entity;

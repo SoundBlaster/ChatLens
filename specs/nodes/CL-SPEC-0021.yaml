@@ -1,0 +1,138 @@
+id: CL-SPEC-0021
+title: ChatLens — Link-Only Ozon and Wildberries Source Adapters
+kind: spec
+created_at: '2026-12-10T22:30:00Z'
+updated_at: '2026-12-10T22:45:00Z'
+status: specified
+maturity: 0.7
+depends_on: []
+refines:
+- CL-SPEC-0004
+relates_to:
+- CL-SPEC-0002
+- CL-SPEC-0011
+- CL-SPEC-0019
+source_refs:
+- PRD.md
+- ADR.md
+- AGENTS.md
+ontology_refs:
+- Board
+- CanonicalURL
+- Entity
+- SourceStatus
+- Template
+acceptance:
+- Ozon product URLs and `/t/` short links resolve at most one safe redirect without fetching the anti-bot
+  product page; the title comes from the product slug and price, currency and category stay null.
+- Wildberries product URLs recognize the catalog id; the adapter makes no anti-bot page or catalog API
+  request and falls back to the message title hint or `Wildberries id <id>`.
+- Other hosts keep using the generic Open Graph/JSON-LD adapter without behavior changes.
+- A non-URL message title hint is preserved when a domain adapter has no better title.
+- Only allowlisted HTTPS hosts are requested. A short-link redirect target is parsed but not fetched;
+  no cookies, credentials, CAPTCHA solving or anti-bot bypass is introduced.
+- A blocked or timed-out source maps to `unknown`; only explicit 404/410 maps to `unavailable`.
+- Unit tests inject fake fetchers and make no network calls.
+acceptance_evidence:
+- criterion: Ozon product URLs and `/t/` short links resolve at most one safe redirect without fetching
+    the anti-bot product page; the title comes from the product slug and price, currency and category
+    stay null.
+  evidence: tests/sources.domain.test.ts `derives an Ozon title from a direct product URL without fetching`
+    sees zero fetch calls; `resolves one Ozon short-link redirect without fetching the product page` sees
+    exactly one call with `followRedirects=false` and a slug title, with price/currency/category null.
+- criterion: Wildberries product URLs recognize the catalog id; the adapter makes no anti-bot page or
+    catalog API request and falls back to the message title hint or `Wildberries id <id>`.
+  evidence: tests/sources.domain.test.ts `does not fetch Wildberries anti-bot pages or catalog APIs` sees
+    zero calls and the `Wildberries id 17426551` fallback; `preserves an existing Wildberries title hint`
+    keeps `Кроссовки`.
+- criterion: Other hosts keep using the generic Open Graph/JSON-LD adapter without behavior changes.
+  evidence: tests/sources.domain.test.ts `keeps the generic Open Graph adapter for other hosts` sees one
+    fetch and returns the `Generic item` Open Graph title with `available` status.
+- criterion: A message title hint is preserved when a domain adapter has no better title.
+  evidence: tests/sources.domain.test.ts `keeps the message title hint when Ozon is blocked` keeps `Мой
+    заголовок`; `replaces a raw URL title hint with the Ozon slug title` and `replaces a raw URL Wildberries
+    title hint with the id fallback` avoid keeping a bare URL as the title.
+- criterion: Only allowlisted HTTPS hosts are requested. A short-link redirect target is parsed but not
+    fetched; no cookies, credentials, CAPTCHA solving or anti-bot bypass is introduced.
+  evidence: Ozon short links call the existing `safeFetch` with `followRedirects=false` and only parse
+    the `Location`; tests/sources.ssrf.test.ts `can return the first redirect without following it` proves
+    one transport call. No cookies, browser automation or challenge endpoint is added.
+- criterion: A blocked or timed-out source maps to `unknown`; only explicit 404/410 maps to `unavailable`.
+  evidence: tests/sources.domain.test.ts `maps an Ozon short-link 404 to unavailable` and `keeps the message
+    title hint when Ozon is blocked` cover both branches.
+- criterion: Unit tests inject fake fetchers and make no network calls.
+  evidence: tests/sources.domain.test.ts uses a fake `SafeFetcher` for every case; tests/sources.ssrf.test.ts
+    keeps using an injected resolver and transport.
+specification:
+  objective: Improve cards for Ozon and Wildberries links without bypassing their anti-bot controls, using
+    only URL structure and the safe-fetch boundary that already exists.
+  scope:
+    in:
+    - Domain routing between the generic adapter and Ozon/Wildberries adapters.
+    - Safe resolution of an Ozon `/t/` short link to its 301 product location.
+    - Ozon title recovery from the product slug.
+    - Wildberries catalog-id recognition and a non-misleading fallback title.
+    - Preservation of the message title hint when the adapter cannot improve it.
+  out:
+  - Ozon or Wildberries seller APIs, credentials or private catalogs.
+  - Browser automation, CAPTCHA solving, cookie harvesting or anti-bot bypass.
+  - Invented prices, currencies, categories or availability.
+  - New database fields for external product ids.
+  behavior:
+  - The adapter dispatches by hostname; unrelated hosts continue through the generic adapter.
+  - For Ozon, a `/t/<id>` short link may be requested once with redirect following disabled. The returned
+    `Location` is parsed for a `/product/<slug>-<id>/` path; that product page is not fetched.
+  - For a direct Ozon product URL, the title is derived from the slug without a network request.
+  - For Wildberries, `/catalog/<id>/...` is recognized. No page or `card.wb.ru` request is made because
+    both currently return an anti-bot challenge.
+  - The returned `SourceStatus` is `unknown` when the real product metadata is blocked or absent; `unavailable`
+    is reserved for explicit 404/410 from an attempted request.
+  - An existing non-empty, non-URL title in the Publication takes precedence over a generated fallback
+    title; a bare URL hint is replaced.
+  - Unknown fields remain null; the adapter never guesses a price or currency.
+  constraints:
+  - Reuse `safeFetch`; never bypass host allowlists, DNS checks, redirect validation, TLS hostname checks,
+    timeout/size limits or the no-cookie rule.
+  - A short-link `Location` target is data, not an instruction; do not fetch it.
+  - No external network in unit tests.
+  - The PRD prohibition on CAPTCHA/authorization bypass remains absolute.
+  bdd_scenarios:
+  - id: CL-SRC-001
+    scenario: Ozon short link yields a readable title
+    steps:
+    - Given an allowlisted Ozon `/t/` link
+    - When the adapter resolves its safe 301 location
+    - Then the title comes from the product slug
+    - And no product-page request is made
+  - id: CL-SRC-002
+    scenario: Ozon product page is not fetched
+    steps:
+    - Given a direct Ozon product URL
+    - When the adapter enriches it
+    - Then the title comes from the URL slug
+    - And price and currency remain null
+  - id: CL-SRC-003
+    scenario: Wildberries product id is recognized
+    steps:
+    - Given a Wildberries `/catalog/<id>/` URL without a message hint
+    - When the adapter enriches it
+    - Then the fallback title names Wildberries and the id
+    - And no anti-bot page or catalog API is requested
+  - id: CL-SRC-004
+    scenario: Generic hosts keep Open Graph extraction
+    steps:
+    - Given a non-Ozon, non-Wildberries allowlisted host
+    - When the adapter enriches an HTML page
+    - Then the generic Open Graph title is returned
+  - id: CL-SRC-005
+    scenario: Blocked Ozon short link stays unknown
+    steps:
+    - Given an Ozon short link that times out or is blocked
+    - When the adapter enriches it
+    - Then the source status is unknown
+    - And no price or title is invented
+  open_questions:
+  - Official Ozon or Wildberries seller APIs could replace the link-only path if the operator supplies
+    credentials, but they cover only the seller's own catalog.
+  - Whether a future permitted metadata provider can supply prices for arbitrary community links is not
+    decided.

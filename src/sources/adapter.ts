@@ -6,6 +6,7 @@ export interface EnrichRequest {
   url: string;
   allowedDomains: readonly string[];
   template: Template;
+  existingEntity?: Entity;
 }
 
 export interface EnrichResult {

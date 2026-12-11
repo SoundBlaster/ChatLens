@@ -2,7 +2,7 @@ id: CL-SPEC-0004
 title: ChatLens — Ingestion and Source Projection
 kind: spec
 created_at: '2026-12-08T00:00:00Z'
-updated_at: '2026-12-10T20:45:00Z'
+updated_at: '2026-12-10T22:45:00Z'
 status: specified
 maturity: 0.6
 depends_on: []
@@ -12,6 +12,7 @@ relates_to:
 - CL-SPEC-0003
 - CL-SPEC-0006
 - CL-SPEC-0019
+- CL-SPEC-0021
 source_refs:
 - PRD.md
 - ADR.md
@@ -192,6 +193,7 @@ specification:
     - Then each Board stores its own Publication
     - And a repeated delivery creates no duplicate in either Board
   open_questions:
-  - The default metadata strategy per domain (Open Graph and JSON-LD coverage) is not fixed.
+  - Per-domain metadata is link-only where anti-bot blocks direct reads, with generic Open Graph/JSON-LD
+    elsewhere, Ozon slug/redirect title and Wildberries id fallback in CL-SPEC-0021, with prices null.
   - Text-only vacancies without a URL are out of MVP scope; the boundary needs explicit confirmation.
   - Whether routing may later use non-domain signals such as hashtags or commands is not decided.

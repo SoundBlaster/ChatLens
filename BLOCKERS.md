@@ -26,10 +26,17 @@ or explicitly deferred.
   transitions are implemented and tested. No CAPTCHA/DDoS-Guard bypass exists.
 - **B4 Source freshness**: 404/410, 403/429/timeout and unavailable-source
   handling are implemented through the enrichment worker and lifecycle tests.
-- **B5 Board uniqueness/defaults**: one Board per `(chat_id, topic_id)` is
-  enforced by a unique index and 409. Defaults remain explicit in config; the
-  documented demo values are TTL 30 days, quota 5, access `members`, moderation
-  `automatic`.
+- **B5 Board uniqueness/defaults**: multiple Boards may bind the same
+  `(chat_id, topic_id)`; the old unique index is replaced by a non-unique source
+  lookup and ingestion fans out per Board (CL-SPEC-0019). Defaults remain
+  explicit in config; documented demo values are TTL 30 days, quota 5, access
+  `members`, moderation `automatic`.
+- **B6 Ozon/Wildberries metadata**: link-only adapters are implemented
+  (CL-SPEC-0021). Ozon short links resolve one safe redirect and use the slug
+  title; Wildberries uses a message hint or id fallback. Product pages and
+  `card.wb.ru` are not fetched because they return anti-bot challenges, and
+  prices remain null. Official seller APIs are a future option only with
+  operator credentials.
 
 ## Open blockers (operational)
 
@@ -59,6 +66,8 @@ failure.
 - Administrator-editable rules copy and legal/appeal wording.
 - Automatic hiding of existing cards when an allowlist domain is removed.
 - Wildcard syntax in the allowlist; suffix matching already covers subdomains.
+- Ozon/Wildberries price extraction through official seller APIs; those APIs cover
+  only a seller's own catalog and need credentials.
 
 ## Open spec decisions
 
@@ -67,7 +76,7 @@ These are recorded questions, not implementation blockers:
 | Spec | Open decision |
 |---|---|
 | `CL-SPEC-0003` | Membership-cache staleness window and `chat_member` invalidation test coverage. Session transport/lifetime is implemented as bearer TTL 1h; ADR wording still says "short-lived". |
-| `CL-SPEC-0004` | Per-domain metadata strategy and whether text-only vacancies are in scope. |
+| `CL-SPEC-0004` | Per-domain metadata is link-only; Ozon/WB prices need an official API/credentials. Text-only vacancies remain deferred. |
 | `CL-SPEC-0005` | Supported Telegram Desktop export variants and author-identifier stability; browser-side Desktop parser is still pending. |
 | `CL-SPEC-0006` | Exact per-template filter field set and pagination cursor/tie-break encoding. |
 | `CL-SPEC-0007` | Eviction feedback to authors, delivery throttling and quiet hours. |

@@ -110,6 +110,12 @@ fuser -k 3001/tcp
   обновляет `entity`/`source_status`. `hh.ru` страницы обычно обогащаются
   (зарплата/компания/локация из OG/JSON‑LD); DDoS‑Guard иногда отдаёт 403/timeout
   → `unknown`, без обхода; тогда остаётся заголовок из message text.
+- Ozon/Wildberries — link-only до официального API: Ozon `/t/` short-link
+  разворачивается одним безопасным 301-запросом без следования на product page;
+  title берётся из slug, цена/валюта/category = null. Wildberries `/catalog/<id>/`
+  распознаётся по id, страница и `card.wb.ru` не запрашиваются (498/403);
+  title — из текста сообщения или `Wildberries id <id>`. Product page Ozon
+  (`?__rr=N`) и WB antibot не обходятся.
 - `source_status`: 200 → available, 404/410 → unavailable, 403/429/timeout/5xx →
   unknown; unavailable скрывается в каталоге.
 - Подписки: хранится typed filter + `enabled` (явный opt-in через API; сохранение

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { buildApp } from "./api/app.js";
 import { createRepository } from "./storage/factory.js";
-import { createGenericSourceAdapter } from "./sources/adapter.js";
+import { createSourceAdapter } from "./sources/domain.js";
 import { TelegramApi } from "./telegram/api.js";
 import { TelegramMembershipGateway } from "./telegram/membership.js";
 import { runPolling } from "./telegram/polling.js";
@@ -64,7 +64,7 @@ let notificationWorkerStarted = false;
 if (process.env.ENRICHMENT_WORKER === "1") {
   void runWorker({
     repo,
-    adapter: createGenericSourceAdapter(),
+    adapter: createSourceAdapter(),
     signal: workerController.signal,
     log: (line) => app.log.info(line),
   });

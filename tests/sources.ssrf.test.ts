@@ -151,6 +151,28 @@ describe("safeFetch", () => {
     ).rejects.toBeInstanceOf(SsrfError);
   });
 
+  it("can return the first redirect without following it", async () => {
+    let calls = 0;
+    const result = await safeFetch("https://example.com/t/short", {
+      allowedDomains: ["example.com"],
+      resolver: resolver({ "example.com": PUBLIC }),
+      followRedirects: false,
+      transport: transport((url) => {
+        calls += 1;
+        expect(url.pathname).toBe("/t/short");
+        return {
+          status: 301,
+          headers: { location: "https://example.com/product/a-1/" },
+          body: "",
+        };
+      }),
+    });
+    expect(calls).toBe(1);
+    expect(result.status).toBe(301);
+    expect(result.url).toBe("https://example.com/t/short");
+    expect(result.headers["location"]).toBe("https://example.com/product/a-1/");
+  });
+
   it("stops after the redirect limit", async () => {
     await expect(
       safeFetch("https://example.com/", {

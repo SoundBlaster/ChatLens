@@ -38,6 +38,7 @@ export interface SafeFetchOptions {
   resolver?: DnsResolver;
   transport?: HttpTransport;
   maxRedirects?: number;
+  followRedirects?: boolean;
   timeoutMs?: number;
   maxBytes?: number;
   userAgent?: string;
@@ -183,6 +184,7 @@ export async function safeFetch(
   const resolver = options.resolver ?? defaultResolver;
   const transport = options.transport ?? defaultTransport;
   const maxRedirects = options.maxRedirects ?? 3;
+  const followRedirects = options.followRedirects !== false;
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxBytes = options.maxBytes ?? 1_048_576;
   const userAgent =
@@ -215,6 +217,9 @@ export async function safeFetch(
       maxBytes,
       userAgent,
     });
+    if (!followRedirects && [301, 302, 303, 307, 308].includes(response.status)) {
+      return { ...response, url: current.toString() };
+    }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = headerValue(response.headers, "location");
       if (!location) return { ...response, url: current.toString() };

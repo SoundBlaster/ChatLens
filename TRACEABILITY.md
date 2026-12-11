@@ -14,7 +14,7 @@ This is a local, Telegram-free slice; "pending" means not implemented yet.
 | FR-07 Anonymity | yes (catalog) | public listing projection in `src/api/app.ts`, `tests/api.test.ts` |
 | FR-08 Subscriptions | yes (MVP) | backend/API/worker + Mini App «Подписки» tab: typed filters, explicit opt-in, outbox dedupe, membership recheck, no history notifications; `src/services/notify.ts`, `src/worker/notifications.ts`, `tests/worker.notifications.test.ts`, `tests/domain.subscriptions.test.ts`, `tests/api.test.ts`, `web/src/App.tsx`, `e2e/browser.e2e.ts` (save/reload/delete); real `sendMessage` delivery confirmed by operator, including a quoted title |
 | FR-09 Moderation | partial | hide/approve + block-author routes and tests; pending-approval workflow and browser tests pending |
-| FR-10 Freshness | yes (MVP) | `src/sources/*`, enrichment worker, `source_status` mapping and catalog exclusion; `tests/sources.ssrf.test.ts`, `tests/worker.enrichment.test.ts`, `tests/domain.lifecycle.test.ts` |
+| FR-10 Freshness | yes (MVP) | `src/sources/*`, generic Open Graph/JSON-LD adapter, link-only Ozon/Wildberries adapters, enrichment worker, `source_status` mapping and catalog exclusion; `tests/sources.domain.test.ts`, `tests/sources.ssrf.test.ts`, `tests/worker.enrichment.test.ts`, `tests/domain.lifecycle.test.ts` |
 | FR-11 Cloud billing | yes (MVP; recurring out of scope) | `src/domain/billing.ts`, `src/services/billing.ts`, invoice/status routes, signed XTR payload, pre-checkout + successful_payment verification, entitlement gating, refund reconciliation CLI; `tests/domain.billing.test.ts`, `tests/billing.service.test.ts`, `tests/api.billing.test.ts`, `tests/storage.test.ts`, `tests/storage.pg.test.ts`; admin invoice/status panel in `web/src/App.tsx`, `e2e/browser.e2e.ts`; enforcement stays off pending rate limiting/CSRF |
 | FR-12 Self-hosted | yes (MVP) | Docker Compose + permanent HTTPS via platform ingress; Compose/health smoke in `STATUS.md`; billing routes are absent unless `BILLING_ENABLED=1` |
 | FR-13 Portability | yes (local) | `GET /v1/boards/:id/export` versioned bundle (no secret) + `POST /v1/boards/:id/import-bundle` idempotent, `tests/api.test.ts` |
@@ -30,6 +30,8 @@ not yet bound as evidence.
   (`findBoardsByChat`, fan-out, idempotent edits).
 - `CL-SPEC-0020` — Mini App Board Selection: source discovery, picker, explicit
   deep-link precedence, persisted selection and board-scoped switching implemented.
+- `CL-SPEC-0021` — Link-only Ozon/Wildberries adapters: Ozon short-link resolution
+  and slug title, Wildberries id fallback, no anti-bot bypass; implemented.
 
 ## Future specs (not MVP)
 

@@ -3,7 +3,7 @@ import { authorKey } from "../src/domain/author.js";
 import { normalizeEntity } from "../src/domain/templates.js";
 import type { BoardConfig } from "../src/domain/types.js";
 import { SqliteRepository } from "../src/storage/sqlite.js";
-import type { SourceAdapter } from "../src/sources/adapter.js";
+import type { EnrichRequest, SourceAdapter } from "../src/sources/adapter.js";
 import { processNextJob } from "../src/worker/enrichment.js";
 
 const NOW = new Date("2026-06-01T12:00:00Z");
@@ -72,6 +72,22 @@ describe("enrichment worker", () => {
       currency: "USD",
       remote: true,
     });
+  });
+
+  it("passes the existing entity to the adapter", async () => {
+    const { repo } = await setup();
+    let received: EnrichRequest | undefined;
+    const adapter: SourceAdapter = {
+      enrich: async (request) => {
+        received = request;
+        return {
+          sourceStatus: "unknown",
+          entity: normalizeEntity("vacancy_v1", {}),
+        };
+      },
+    };
+    expect(await processNextJob({ repo, adapter, now: () => NOW })).toBe("processed");
+    expect(received?.existingEntity).toMatchObject({ title: "From message" });
   });
 
   it("retries on error and eventually fails after max attempts", async () => {
